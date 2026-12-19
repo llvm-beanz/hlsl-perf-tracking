@@ -1,0 +1,182 @@
+name: Profile HLSL compilers
+
+# Builds DXC and Clang, runs the offload test suite on DirectX and Vulkan with
+# profiling enabled, and uploads the summarized profiles.
+#
+# Don't add a pull_request trigger: it would let forks run code on our machines.
+on:
+  workflow_dispatch:
+    inputs:
+      llvm-repo:
+        description: LLVM repository
+        default: llvm/llvm-project
+      llvm-ref:
+        description: LLVM branch, tag or full SHA
+        default: main
+      dxc-repo:
+        description: DXC repository
+        default: microsoft/DirectXShaderCompiler
+      dxc-ref:
+        description: DXC branch, tag or full SHA
+        default: main
+      test-filter:
+        description: Only run tests matching this regex (for trying out changes)
+        default: ''
+  schedule:
+    - cron: '23 7,19 * * *'
+
+permissions:
+  contents: read
+
+env:
+  # Inputs are empty on scheduled runs, so the defaults are repeated here.
+  LLVM_REPO: ${{ inputs.llvm-repo || 'llvm/llvm-project' }}
+  LLVM_REF: ${{ inputs.llvm-ref || 'main' }}
+  DXC_REPO: ${{ inputs.dxc-repo || 'microsoft/DirectXShaderCompiler' }}
+  DXC_REF: ${{ inputs.dxc-ref || 'main' }}
+  # TODO: switch to llvm/offload-test-suite main once the profiling hooks land.
+  OFFLOADTEST_REPO: llvm-beanz/offload-test-suite
+  OFFLOADTEST_REF: cbieneman/profiling
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  profile:
+    name: ${{ matrix.machine.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # One entry per machine. `name` identifies its results, so keep it
+        # stable. `gpu` is an optional regex to pick an adapter by description.
+        machine:
+          - name: windows-arm64
+            labels: [self-hosted, Windows, ARM64]
+            gpu: ''
+    runs-on: ${{ matrix.machine.labels }}
+    timeout-minutes: 360
+    concurrency:
+      group: profile-${{ matrix.machine.name }}
+      cancel-in-progress: false
+    steps:
+      # Runs before the checkouts because it also turns off CRLF conversion.
+      - name: Set up Visual Studio
+        uses: llvm/actions/setup-windows@89a8cf80982d830faab019237860b344a6390c30 # main
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+      - name: Check out this repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          path: perf
+      - name: Check out DXC
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: ${{ env.DXC_REPO }}
+          ref: ${{ env.DXC_REF }}
+          path: dxc
+          submodules: true
+      - name: Check out LLVM
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: ${{ env.LLVM_REPO }}
+          ref: ${{ env.LLVM_REF }}
+          path: llvm
+      - name: Check out offload-test-suite
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: ${{ env.OFFLOADTEST_REPO }}
+          ref: ${{ env.OFFLOADTEST_REF }}
+          path: offloadtest
+      - name: Check out golden images
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: llvm/offload-golden-images
+          path: golden-images
+      - name: Check out dxil-tools
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+        with:
+          repository: llvm-beanz/dxil-tools
+          path: dxil-tools
+
+      - name: Set up Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+      - name: Install Python packages
+        run: |
+          rm -rf venv build profiles tools
+          python -m venv venv
+          venv/Scripts/python -m pip install -r offloadtest/test/requirements.txt distlib==0.4.5
+      # shader-analyze picks dxil-analyze or spirv-analyze for each shader.
+      # spirv-analyze needs spirv-dis, which comes with the Vulkan SDK.
+      - name: Set up the shader analyzer
+        run: |
+          if ! command -v spirv-dis; then
+            sdk_bin="$(cygpath -u "${VULKAN_SDK:-missing}")/Bin"
+            if [ ! -f "$sdk_bin/spirv-dis.exe" ]; then
+              echo "::error::spirv-dis is not on PATH or in the Vulkan SDK (VULKAN_SDK=${VULKAN_SDK:-})"
+              exit 1
+            fi
+            cygpath -w "$sdk_bin" >> "$GITHUB_PATH"
+          fi
+          venv/Scripts/python perf/utils/make_launcher.py dxil-tools/tools/shader-analyze.py tools
+          # Check that it starts and finds its script before the long builds.
+          tools/shader-analyze.exe --help
+
+      # Both compilers use Release without assertions, so that timings reflect
+      # what users run.
+      - name: Build DXC
+        run: |
+          root=$(pwd -W)
+          cmake -G Ninja -S "$root/dxc" -B "$root/build/dxc" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DHLSL_DISABLE_SOURCE_GENERATION=ON \
+            -C "$root/dxc/cmake/caches/PredefinedParams.cmake" \
+            -C "$root/offloadtest/cmake/caches/sccache.cmake"
+          cmake --build build/dxc --target dxc dxv dxcompiler dxildll
+      # The debug layer is off because it inflates the runtime traces.
+      - name: Build Clang and the test suite
+        run: |
+          root=$(pwd -W)
+          cmake -G Ninja -S "$root/llvm/llvm" -B "$root/build/llvm" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DPython3_EXECUTABLE="$root/venv/Scripts/python.exe" \
+            "-DLLVM_EXTERNAL_PROJECTS=OffloadTest;dxil-tools" \
+            -DLLVM_EXTERNAL_OFFLOADTEST_SOURCE_DIR="$root/offloadtest" \
+            -DLLVM_EXTERNAL_DXIL_TOOLS_SOURCE_DIR="$root/dxil-tools" \
+            -DDXC_DIR="$root/build/dxc/bin" \
+            -DGOLDENIMAGE_DIR="$root/golden-images" \
+            -DOFFLOADTEST_TEST_CLANG=ON \
+            -DOFFLOADTEST_ENABLE_DEBUG=OFF \
+            -DOFFLOADTEST_ENABLE_PROFILING=ON \
+            -DOFFLOADTEST_PROFILING_MODE=all \
+            -DOFFLOADTEST_SHADER_ANALYZER="$root/tools/shader-analyze.exe" \
+            -C "$root/llvm/clang/cmake/caches/HLSL.cmake" \
+            -C "$root/offloadtest/cmake/caches/sccache.cmake"
+          cmake --build build/llvm --target hlsl-test-depends dxil-analyze
+      - name: Show sccache statistics
+        if: always()
+        run: sccache --show-stats || true
+
+      - name: Run and summarize
+        env:
+          OFFLOADTEST_GPU_NAME: ${{ matrix.machine.gpu }}
+          MACHINE: ${{ matrix.machine.name }}
+          TEST_FILTER: ${{ inputs.test-filter }}
+        run: |
+          venv/Scripts/python perf/utils/run_suites.py \
+            --build-dir build/llvm \
+            --output-dir profiles \
+            --machine "$MACHINE" \
+            --filter "$TEST_FILTER" \
+            --source llvm=llvm --source dxc=dxc \
+            --source offload-test-suite=offloadtest --source dxil-tools=dxil-tools
+      - name: Upload profiles
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: profiles-${{ matrix.machine.name }}
+          path: profiles/
+          if-no-files-found: error
+          retention-days: 90
