@@ -1,5 +1,6 @@
 # hlsl-perf-tracking
-Repository for tracking HLSL compiler performance
+Repository for tracking HLSL compiler performance. Results are at
+[hlsl-perf.dev](https://hlsl-perf.dev).
 
 ## Collecting profiles
 
@@ -47,7 +48,8 @@ out of the history. `utils/publish_profiles.py` does the work and describes the
 files.
 
 The bucket has two folders. `raw/` is the permanent record. `data/` can always be
-regenerated from it by running the workflow with `rebuild`.
+regenerated from it, which happens when the code that makes it changes, or when you
+run the workflow with `rebuild`.
 
 ### Setup
 
@@ -58,7 +60,7 @@ regenerated from it by running the workflow with `rebuild`.
    ```json
    [
      {
-       "AllowedOrigins": ["https://llvm-beanz.github.io", "http://localhost:1313"],
+       "AllowedOrigins": ["https://hlsl-perf.dev", "http://localhost:1313"],
        "AllowedMethods": ["GET", "HEAD"]
      }
    ]

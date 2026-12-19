@@ -2,7 +2,7 @@
 import { legend, lineChart } from "./chart.js";
 import { loadIndex, loadOverview, site } from "./data.js";
 import {
-  changeCell, commitLink, compareURL, formatChange, formatTime, h, select, shortSha, sourceFor,
+  changeCell, commitLink, compareURL, formatChange, formatDay, formatTime, h, select, shortSha, sourceFor,
   suiteColor, suiteName,
 } from "./ui.js";
 
@@ -57,17 +57,21 @@ export async function trend(element) {
       for (const point of points) point.value = point.value / first - 1;
       return { suite, label: suiteName(suite), color: suiteColor(index, suite), points };
     });
+    const shown = lines.filter((line) => line.points.length);
+    const single = shown.length && shown.every((line) => line.points.length === 1);
     element.replaceChildren(
       h("div", { class: "head" },
         h("div", null, h("h3", null, title || info.label),
           h("p", { class: "note" }, `${info.label}: change since the start of the range, across all passing tests. Lower is better.`)),
         rangePicker()),
-      legend(lines),
-      lineChart(lines, {
-        format: (value) => formatChange(value),
-        formatAxis: (value) => formatChange(value, 1),
-        onPick: openComparison(index, metric),
-      }));
+      ...(single ? [h("p", null, "There's only one run in this range, so there's no change to show yet.")] : [
+        legend(shown),
+        lineChart(shown, {
+          format: (value) => formatChange(value),
+          formatAxis: (value) => formatChange(value, 1),
+          onPick: openComparison(index, metric),
+        }),
+      ]));
   }
   followRange(render);
 }
@@ -85,15 +89,22 @@ export async function summaryTable(element) {
   }
   const metrics = Object.keys(index.metrics).filter((metric) =>
     index.suites.some((suite) => overview[suite]?.[metric]));
+  const changes = metrics.map((metric) => index.suites.map((suite) => change(suite, metric)));
+  if (changes.flat().every((value) => value == null)) {
+    element.replaceChildren(
+      h("h3", null, `Change over ${days} days`),
+      h("p", { class: "note" }, `This needs runs at least ${days} days apart. The first was on ${formatDay(index.runs[0].ms)}.`));
+    return;
+  }
   element.replaceChildren(
     h("h3", null, `Change over ${days} days`),
     h("p", { class: "note" }, "Latest run against the last one before that period, across all passing tests. Lower is better."),
     h("div", { class: "scroll" }, h("table", { class: "metrics" },
       h("thead", null, h("tr", null, h("th", null, "Metric"),
         index.suites.map((suite) => h("th", { class: "n" }, suiteName(suite))))),
-      h("tbody", null, metrics.map((metric) => h("tr", null,
+      h("tbody", null, metrics.map((metric, i) => h("tr", null,
         h("td", null, index.metrics[metric].label),
-        index.suites.map((suite) => h("td", { class: "n" }, changeCell(change(suite, metric), 0.002)))))))));
+        changes[i].map((value) => h("td", { class: "n" }, changeCell(value, 0.002)))))))));
 }
 
 export async function latestRun(element) {
@@ -110,12 +121,11 @@ export async function latestRun(element) {
         h("th", { class: "n" }, "Failed"), h("th"))),
       h("tbody", null, index.suites.map((suite) => {
         const result = run.suites[suite];
-        const target = `${run.id}/${suite}`;
+        const before = previousRun(index, run, suite);
         return h("tr", null, h("td", null, suiteName(suite)),
           h("td", { class: "n" }, result?.passed ?? "–"),
           h("td", { class: "n" }, result?.failed ?? "–"),
-          h("td", { class: "n" }, result
-            ? h("a", { href: compareURL(`${previousRun(index, run, suite).id}/${suite}`, target) }, "Compare")
-            : "No data"));
+          h("td", { class: "n" }, !result ? "No data" : before === run ? "First run"
+            : h("a", { href: compareURL(`${before.id}/${suite}`, `${run.id}/${suite}`) }, "Compare with previous")));
       })))));
 }

@@ -3,10 +3,18 @@ const SCHEMA = 1;
 export const site = document.documentElement.dataset;
 const cache = new Map();
 
+// The website can be a little ahead of the data after an update.
+export class NotPublished extends Error {
+  constructor(path) {
+    super(`${path} hasn't been published yet`);
+  }
+}
+
 function load(path, options) {
   if (!cache.has(path)) {
     const url = `${site.source}/${path.split("/").map(encodeURIComponent).join("/")}`;
     const request = fetch(url, options).then((response) => {
+      if (response.status === 404) throw new NotPublished(path);
       if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
       return response.json();
     });

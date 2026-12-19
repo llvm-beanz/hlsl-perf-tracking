@@ -2,7 +2,7 @@ title = 'HLSL Compiler Performance'
 locale = 'en-us'
 
 # The website's address. The deploy workflow replaces it with the real one.
-baseURL = 'https://llvm-beanz.github.io/hlsl-perf-tracking/'
+baseURL = 'https://hlsl-perf.dev/'
 
 # Nothing here needs tag pages or feeds.
 disableKinds = ['taxonomy', 'term', 'rss']

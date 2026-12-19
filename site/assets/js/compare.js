@@ -52,15 +52,17 @@ export async function compare(element) {
 
   async function render() {
     const b = parse(state.b) ?? fallback();
-    const a = parse(state.a) ?? { run: previousRun(index, b.run, b.suite), suite: b.suite };
+    const other = b.suite.startsWith("clang") ? b.suite.replace("clang", "dxc") : b.suite.replace("dxc", "clang");
+    const previous = previousRun(index, b.run, b.suite), first = previous === b.run;
+    // A first run has nothing before it, so compare it with the other compiler.
+    const a = parse(state.a) ?? { run: previous, suite: first && other in b.run.suites ? other : b.suite };
     const stale = [state.a, state.b].some((text) => text && !parse(text));
     Object.assign(state, { a: id(a), b: id(b) });
     writeState(state);
 
     const earlier = (days) => index.runs.filter((run) => b.suite in run.suites && run.ms <= b.run.ms - days * DAY).pop();
-    const other = b.suite.startsWith("clang") ? b.suite.replace("clang", "dxc") : b.suite.replace("dxc", "clang");
     const shortcuts = [
-      ["Previous run", previousRun(index, b.run, b.suite), b.suite],
+      ["Previous run", first ? null : previous, b.suite],
       ["7 days earlier", earlier(7), b.suite],
       ["30 days earlier", earlier(30), b.suite],
       [`${suiteName(other)}, same run`, other in b.run.suites ? b.run : null, other],
