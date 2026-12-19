@@ -2,7 +2,7 @@
 title: How we measure
 weight: 10
 ---
-Twice a day, a Windows on Arm machine builds the latest Clang and DXC as release
+Every six hours, a Windows on Arm machine builds the latest Clang and DXC as release
 builds without assertions. It then runs the offload test suite four times: each
 compiler on DirectX and on Vulkan. Tests run one at a time, so they don't slow each
 other down.

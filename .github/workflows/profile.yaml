@@ -23,7 +23,7 @@ on:
         description: Only run tests matching this regex (for trying out changes)
         default: ''
   schedule:
-    - cron: '23 7,19 * * *'
+    - cron: '23 */6 * * *'
 
 permissions:
   contents: read

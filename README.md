@@ -4,8 +4,8 @@ Repository for tracking HLSL compiler performance. Results are at
 
 ## Collecting profiles
 
-The [Profile HLSL compilers](.github/workflows/profile.yaml) workflow runs twice
-a day and on demand. On each self-hosted Windows machine in its matrix, it:
+The [Profile HLSL compilers](.github/workflows/profile.yaml) workflow runs every
+six hours and on demand. On each self-hosted Windows machine in its matrix, it:
 
 1. Builds DXC, Clang, the
    [offload test suite](https://github.com/llvm/offload-test-suite) and
