@@ -7,6 +7,14 @@ on:
     workflows: [Profile HLSL compilers]
     types: [completed]
     branches: [main]
+  # Code that shapes the data changed, so regenerate it. Otherwise the website
+  # could expect files that don't exist until the next profiling run.
+  push:
+    branches: [main]
+    paths:
+      - utils/publish_profiles.py
+      - utils/notebooks/trace_comparison.py
+      - .github/workflows/publish.yaml
   workflow_dispatch:
     inputs:
       run-id:
@@ -28,6 +36,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  REBUILD: ${{ github.event_name == 'push' || inputs.rebuild }}
   AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
   AWS_ENDPOINT_URL: https://${{ vars.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
@@ -49,7 +58,7 @@ jobs:
       - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
 
       - name: Download the artifacts
-        if: ${{ !inputs.rebuild }}
+        if: env.REBUILD != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.run-id || github.event.workflow_run.id }}
@@ -57,7 +66,7 @@ jobs:
           pattern: profiles-*
           path: artifacts
       - name: Update the data
-        if: ${{ !inputs.rebuild }}
+        if: env.REBUILD != 'true'
         run: |
           if [ -z "$(find artifacts -name run.json 2>/dev/null)" ]; then
             echo "::warning::That run has no profiles to publish"
@@ -67,7 +76,7 @@ jobs:
           python3 utils/publish_profiles.py add artifacts
 
       - name: Rebuild the data
-        if: ${{ inputs.rebuild }}
+        if: env.REBUILD == 'true'
         run: |
           aws s3 sync "$BUCKET/raw" raw --only-show-errors
           python3 utils/publish_profiles.py rebuild
