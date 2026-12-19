@@ -30,6 +30,12 @@ weight: 70
 ---
 ```
 
+## Compiler Explorer links
+
+A test's history can open its shaders in Compiler Explorer. `assets/js/compiler-explorer.js`
+works out the shaders and flags from the test's RUN lines, so it may need updating if
+`%dxc_target` or the extra flags in `test/lit.cfg.py` change.
+
 ## Charts and tables
 
 Put these on a line of their own in any page:

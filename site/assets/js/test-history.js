@@ -1,10 +1,13 @@
 import { legend, lineChart } from "./chart.js";
+import { openInExplorer } from "./compiler-explorer.js";
 import { loadIndex, loadTest, loadTests, site } from "./data.js";
 import { openComparison, RANGES, since } from "./overview.js";
 import {
   formatNumber, formatValue, h, readState, select, shortSha, sourceFor, suiteColor, suiteName, writeState,
 } from "./ui.js";
 
+const APIS = { d3d12: "DirectX", vk: "Vulkan" };
+const rawSource = site.testSource.replace("//github.com/", "//raw.githubusercontent.com/").replace("/blob/", "/");
 const sourceURL = (name) => `${site.testSource}/${name.split("/").map(encodeURIComponent).join("/")}`;
 
 export async function testHistory(element) {
@@ -52,12 +55,28 @@ export async function testHistory(element) {
       writeState(state);
       show(history);
     };
+    const problem = h("p", { class: "note error", role: "alert", hidden: true });
+    const explore = (api) => h("button", {
+      class: "link",
+      onclick: async () => {
+        problem.hidden = true;
+        try {
+          await openInExplorer(state.name, api, rawSource);
+        } catch (error) {
+          problem.textContent = `Couldn't open Compiler Explorer: ${error.message}.`;
+          problem.hidden = false;
+        }
+      },
+    }, APIS[api]);
+    const apis = Object.keys(APIS).filter((api) => Object.keys(history).some((suite) => suite.endsWith(`-${api}`)));
     results.replaceChildren(
       h("section", { class: "panel" },
         h("div", { class: "head" },
           h("div", null, h("h3", null, state.name),
-            h("p", { class: "note" }, `${label}${unit ? ` in ${unit}` : ""}. Lower is better. `,
-              h("a", { href: sourceURL(state.name) }, "View test on GitHub"))),
+            h("p", { class: "note" }, `${label}${unit ? ` in ${unit}` : ""}. Lower is better.`),
+            h("p", { class: "note" }, h("a", { href: sourceURL(state.name) }, "View test on GitHub"),
+              ". Open in Compiler Explorer for ", explore(apis[0]), apis.slice(1).map((api) => [" or ", explore(api)]).flat(), "."),
+            problem),
           h("div", { class: "head" },
             select("Metric", metrics.map((name) => [name, index.metrics[name].label]), metric, (value) => set({ metric: value })),
             select("Range", RANGES, range, (value) => set({ range: value })))),
