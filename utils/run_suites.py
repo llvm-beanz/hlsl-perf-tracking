@@ -32,6 +32,7 @@ SUITES = {
     "clang-vk": "clang-vk",
 }
 FAILURES = ("FAIL", "XPASS", "TIMEOUT", "UNRESOLVED")
+REQUESTED = ("LLVM_REPO", "LLVM_REF", "DXC_REPO", "DXC_REF")
 SUMMARIZE = Path(__file__).resolve().with_name("summarize_traces.py")
 
 
@@ -189,6 +190,9 @@ def main():
         "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         "jobs": args.jobs,
         "filter": args.filter,
+        # What the workflow was asked to build. publish_profiles.py uses this to
+        # keep runs of other branches out of the history.
+        "requested": {key: os.environ.get(key) for key in REQUESTED},
         "sources": {
             name: revision(path)
             for name, path in (source.split("=", 1) for source in args.source)

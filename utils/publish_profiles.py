@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Turn profile artifacts into the small files that the website loads.
+
+  publish_profiles.py add DIRECTORY...   add runs found under these directories
+  publish_profiles.py rebuild            regenerate the data from the raw copies
+
+raw/<dataset>/<run>/ keeps an untouched copy of every artifact and is the source
+of truth. Everything in data/ can be regenerated from it. A dataset is one kind of
+machine, named by the profiling workflow:
+
+  data/<dataset>/index.json              runs, metrics and suites
+  data/<dataset>/overview.json           suite-wide trend of every metric
+  data/<dataset>/tests.json              names of all tests
+  data/<dataset>/tests/<test>.json       history of one test
+  data/<dataset>/runs/<run>/<suite>.json every test in one run, for comparisons
+
+All files are gzipped under their plain names, and must be served with
+"Content-Encoding: gzip".
+
+Series are arrays that line up with the "runs" array in index.json, which is in
+publishing order rather than date order. A short array means the rest is missing.
+"""
+
+import argparse
+import gzip
+import json
+import math
+import re
+import shutil
+import sys
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "notebooks"))
+from trace_comparison import measurements, shader_counters  # noqa: E402
+
+# Increase this, and the number in site/assets/js/data.js, when changing the
+# format in a way the current site can't read. Adding a metric isn't such a change.
+SCHEMA = 1
+
+# Suites in display order. The order also decides each suite's chart color.
+SUITES = ["dxc-d3d12", "clang-d3d12", "dxc-vk", "clang-vk"]
+
+# Timings: metric -> (label, trace kind, probe name in the summaries).
+# "command" is the whole compiler invocation. Execution uses ExecuteProgram
+# rather than the whole offloader, whose total includes running the shader
+# analyzer.
+TIMINGS = {
+    "compile_time": ("Compile time", "compile", "command"),
+    "frontend_time": ("Compiler frontend time", "compile", "Frontend"),
+    "backend_time": ("Compiler backend time", "compile", "Backend"),
+    "execute_time": ("Execution time", "runtime", "ExecuteProgram"),
+    "pipeline_time": ("Pipeline creation time", "runtime", "CreatePipeline"),
+}
+COUNTERS = {
+    "instruction_count": "Instructions",
+    "basic_block_count": "Basic blocks",
+    "alu_count": "ALU instructions",
+    "special_math_count": "Special math instructions",
+    "memory_count": "Memory instructions",
+    "texture_sampling_count": "Texture sampling instructions",
+    "coordination_count": "Atomic, barrier and wave instructions",
+}
+METRICS = {
+    **{key: {"label": label, "unit": "ms"} for key, (label, _, _) in TIMINGS.items()},
+    **{key: {"label": label, "unit": ""} for key, label in COUNTERS.items()},
+}
+
+# Only these refs belong in the history. Manual runs can profile other branches.
+TRACKED = {
+    "LLVM_REPO": "llvm/llvm-project",
+    "LLVM_REF": "main",
+    "DXC_REPO": "microsoft/DirectXShaderCompiler",
+    "DXC_REF": "main",
+}
+
+
+def read_bytes(path):
+    data = path.read_bytes()
+    return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+
+
+def read(path, default=None):
+    if default is not None and not path.exists():
+        return default
+    return json.loads(read_bytes(path))
+
+
+def write_bytes(path, data):
+    """Write gzipped data, leaving unchanged files alone so they aren't uploaded."""
+    data = gzip.compress(data, mtime=0)
+    if path.exists() and path.read_bytes() == data:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def write(path, value):
+    text = json.dumps(value, separators=(",", ":"), allow_nan=False)
+    write_bytes(path, text.encode())
+
+
+def safe(name):
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", name).strip("-") or "unnamed"
+
+
+def test_path(dataset, test):
+    if any(part in ("", ".", "..") for part in test.split("/")):
+        raise ValueError(f"unsafe test name: {test!r}")
+    return dataset / "tests" / f"{test}.json"
+
+
+def skip_reason(run):
+    """Explain why a run must stay out of the history, if it must."""
+    if run.get("filter"):
+        return f"it only ran tests matching {run['filter']!r}"
+    requested = run.get("requested") or {}
+    for key, expected in TRACKED.items():
+        if requested.get(key) not in (None, expected):
+            return f"{key} was {requested[key]!r}"
+    return None
+
+
+def suite_outcomes(directory, suite):
+    """Return the names of the tests that passed, and how many failed."""
+    results = read(directory / f"{suite}.lit.json")["tests"]
+    passed = {
+        result["name"].split(" :: ", 1)[-1]
+        for result in results
+        if result["code"] in ("PASS", "FLAKYPASS")
+    }
+    failures = ("FAIL", "XPASS", "TIMEOUT", "UNRESOLVED")
+    return passed, sum(result["code"] in failures for result in results)
+
+
+def suite_values(directory, suite, passed):
+    """Return {test: {metric: value}} for the tests that passed.
+
+    Others may have stopped partway, which would look like an improvement.
+    """
+    summary = {suite: read(directory / f"{suite}.profile")}
+    values = defaultdict(dict)
+    for metric, (_, kind, probe) in TIMINGS.items():
+        for row in measurements(summary, kind, probe):
+            if row["test"] in passed and row["duration_us"] is not None:
+                values[row["test"]][metric] = round(row["duration_us"] / 1000, 4)
+    for row in shader_counters(summary):
+        # Rows that name a function are already included in the shader's totals.
+        if row["test"] in passed and not row["function"] and row["counter"] in COUNTERS:
+            entry = values[row["test"]]
+            entry[row["counter"]] = entry.get(row["counter"], 0) + row["value"]
+    return dict(values)
+
+
+def keep_raw(directory, destination):
+    for path in sorted(directory.iterdir()):
+        if path.is_file():
+            write_bytes(destination / path.name, read_bytes(path))
+
+
+def add_runs(directories, data, raw=None):
+    """Add run directories to the data. Returns how many were added."""
+    datasets = defaultdict(list)
+    for directory in directories:
+        run = read(directory / "run.json")
+        started = datetime.fromisoformat(run["started"]).astimezone(timezone.utc)
+        name = started.strftime("%Y%m%dT%H%M%SZ")
+        if run.get("github_run_id"):
+            name += f"-{run['github_run_id']}"
+        reason = skip_reason(run)
+        if reason:
+            print(f"::notice::Skipped {name} because {reason}")
+            continue
+        dataset = safe(run["machine"])
+        if raw:
+            keep_raw(directory, raw / dataset / name)
+        datasets[dataset].append((started, name, run, directory))
+
+    for dataset, runs in datasets.items():
+        root = data / dataset
+        index = read(root / "index.json", {"runs": []})
+        positions = {run["id"]: i for i, run in enumerate(index["runs"])}
+        updates = defaultdict(dict)  # test -> {(suite, metric, position): value}
+        touched = set()
+        for started, name, run, directory in sorted(runs, key=lambda entry: entry[:2]):
+            position = positions.setdefault(name, len(index["runs"]))
+            touched.add(position)
+            suites = {}
+            for suite in SUITES:
+                if not (directory / f"{suite}.profile").exists():
+                    continue
+                passed, failed = suite_outcomes(directory, suite)
+                tests = suite_values(directory, suite, passed)
+                if not tests:
+                    print(f"::warning::{name}: {suite} has no usable measurements")
+                    continue
+                suites[suite] = {
+                    "passed": len(passed),
+                    "failed": failed,
+                    "measured": len(tests),
+                }
+                metrics = [m for m in METRICS if any(m in v for v in tests.values())]
+                write(
+                    root / "runs" / name / f"{suite}.json",
+                    {
+                        "metrics": metrics,
+                        "tests": {
+                            test: [tests[test].get(m) for m in metrics]
+                            for test in sorted(tests)
+                        },
+                    },
+                )
+                for test, values in tests.items():
+                    for metric, value in values.items():
+                        updates[test][suite, metric, position] = value
+            record = {
+                "id": name,
+                "time": started.isoformat(),
+                "host": run.get("host"),
+                "github_run_id": run.get("github_run_id"),
+                "sources": run.get("sources", {}),
+                "suites": suites,
+            }
+            if position == len(index["runs"]):
+                index["runs"].append(record)
+            else:
+                index["runs"][position] = record
+            print(f"Added {name} to {dataset}: {', '.join(suites) or 'no suites'}")
+
+        overview = Overview(index["runs"])
+        names = set(updates)
+        if (root / "tests").is_dir():
+            names |= {
+                path.relative_to(root / "tests").as_posix()[: -len(".json")]
+                for path in (root / "tests").rglob("*.json")
+            }
+        for test in sorted(names):
+            path = test_path(root, test)
+            history = read(path, {})
+            history = update_history(history, touched, updates.get(test, {}))
+            write(path, history)
+            overview.add(history)
+        write(root / "overview.json", overview.result())
+        write(root / "tests.json", sorted(names))
+        # Last, because the site treats everything listed here as available.
+        write(
+            root / "index.json",
+            {"schema": SCHEMA, "suites": SUITES, "metrics": METRICS, "runs": index["runs"]},
+        )
+    return sum(len(runs) for runs in datasets.values())
+
+
+def update_history(history, touched, updates):
+    """Return {suite: {metric: [value per run]}} with the updates applied."""
+    for metrics in history.values():
+        for series in metrics.values():
+            for position in touched:  # Clear what a republished run had before.
+                if position < len(series):
+                    series[position] = None
+    for (suite, metric, position), value in sorted(updates.items()):
+        series = history.setdefault(suite, {}).setdefault(metric, [])
+        series.extend([None] * (position + 1 - len(series)))
+        series[position] = value
+    # A fixed order, so that rebuilding gives exactly the same files.
+    return {
+        suite: {metric: history[suite][metric] for metric in METRICS if metric in history[suite]}
+        for suite in SUITES
+        if suite in history
+    }
+
+
+class Overview:
+    """Suite-wide trends, computed from one test's history at a time.
+
+    Adding or fixing tests mustn't look like a performance change. So each run is
+    compared with the one before it using only the tests measured in both, as a
+    geometric mean of the ratios, and those steps are multiplied together. The
+    first run is 1.
+    """
+
+    def __init__(self, runs):
+        by_time = sorted(range(len(runs)), key=lambda i: (runs[i]["time"], runs[i]["id"]))
+        self.size = len(runs)
+        self.order = {
+            suite: [i for i in by_time if suite in runs[i]["suites"]] for suite in SUITES
+        }
+        self.steps = defaultdict(lambda: [[0.0, 0] for _ in range(self.size)])
+        self.tests = defaultdict(lambda: [0] * self.size)
+
+    def add(self, history):
+        for suite, metrics in history.items():
+            for metric, series in metrics.items():
+                steps, tests = self.steps[suite, metric], self.tests[suite, metric]
+                previous = None
+                for i in self.order.get(suite, ()):
+                    value = series[i] if i < len(series) else None
+                    if value is not None:
+                        tests[i] += 1
+                        if value > 0 and previous:
+                            steps[i][0] += math.log(value / previous)
+                            steps[i][1] += 1
+                    previous = value
+
+    def result(self):
+        result = {}
+        for suite in SUITES:
+            for metric in METRICS:
+                tests = self.tests.get((suite, metric))
+                if not tests or not any(tests):
+                    continue
+                steps = self.steps[suite, metric]
+                index, level = [None] * self.size, 0.0
+                for i in self.order[suite]:
+                    if steps[i][1]:
+                        level += steps[i][0] / steps[i][1]
+                    if tests[i]:
+                        index[i] = round(math.exp(level), 5)
+                result.setdefault(suite, {})[metric] = {"index": index, "tests": tests}
+        return result
+
+
+def find_runs(directories):
+    return sorted({p.parent for d in directories for p in d.rglob("run.json")})
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--data", type=Path, default=Path("data"))
+    parser.add_argument("--raw", type=Path, default=Path("raw"))
+    commands = parser.add_subparsers(dest="command", required=True)
+    add = commands.add_parser("add", help="add runs")
+    add.add_argument("directories", type=Path, nargs="+")
+    commands.add_parser("rebuild", help="regenerate the data directory")
+    args = parser.parse_args()
+
+    if args.command == "add":
+        runs = find_runs(args.directories)
+        if not runs:
+            parser.exit(1, "error: no run.json found\n")
+        add_runs(runs, args.data, args.raw)
+        return
+    runs = find_runs([args.raw])
+    if not runs:
+        parser.exit(1, f"error: no runs in {args.raw}; leaving {args.data} alone\n")
+    temporary = args.data.with_name(args.data.name + ".new")
+    shutil.rmtree(temporary, ignore_errors=True)
+    add_runs(runs, temporary)
+    shutil.rmtree(args.data, ignore_errors=True)
+    temporary.rename(args.data)
+
+
+if __name__ == "__main__":
+    main()

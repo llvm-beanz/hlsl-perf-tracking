@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"
+  data-source="{{ strings.TrimSuffix "/" site.Params.dataURL }}/{{ site.Params.dataset }}"
+  data-repository="{{ site.Params.repository }}"
+  data-compare="{{ "compare/" | relURL }}"
+  data-test="{{ "test/" | relURL }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ if .IsHome }}{{ site.Title }}{{ else }}{{ .Title }} | {{ site.Title }}{{ end }}</title>
+  <link rel="icon" href="data:,">
+  {{ if not site.Params.dataURL }}{{ errorf "Set HUGO_PARAMS_DATAURL to the address of the published data" }}{{ end }}
+  {{ with resources.Get "css/main.css" | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}">
+  {{ end }}
+  {{ with resources.Get "js/main.js" | js.Build (dict "minify" true "format" "esm" "target" "es2020") | fingerprint }}
+  <script type="module" src="{{ .RelPermalink }}" integrity="{{ .Data.Integrity }}"></script>
+  {{ end }}
+</head>
+<body>
+  <header>
+    <a class="site" href="{{ site.Home.RelPermalink }}">{{ site.Title }}</a>
+    {{ partial "nav.html" . }}
+  </header>
+  <main>
+    <h1>{{ .Title }}</h1>
+    {{ block "main" . }}{{ .Content }}{{ end }}
+  </main>
+</body>
+</html>

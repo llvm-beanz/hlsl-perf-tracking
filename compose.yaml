@@ -1,0 +1,30 @@
+# Local preview of the website: docker compose up
+# Then open http://localhost:1313. Pages reload as you edit files in site/.
+#
+# It uses made-up data. To preview against the published data instead:
+#   DATA_URL=https://YOUR-DATA-DOMAIN/data DATASET=windows-arm64 docker compose up site
+services:
+  site:
+    # The deploy workflow reads the Hugo version from this line.
+    image: ghcr.io/gohugoio/hugo:v0.172.4
+    command: server --bind 0.0.0.0 --baseURL http://localhost:1313/ --poll 1s --noBuildLock --renderToMemory
+    environment:
+      HUGO_PARAMS_DATAURL: ${DATA_URL:-http://localhost:8080/data}
+      HUGO_PARAMS_DATASET: ${DATASET:-sample}
+    volumes:
+      - ./site:/project
+    ports:
+      - 127.0.0.1:1313:1313
+
+  data:
+    image: python:3.13-alpine
+    command: python utils/sample_data.py /tmp/site-data --serve 8080
+    environment:
+      PYTHONDONTWRITEBYTECODE: 1
+      PYTHONUNBUFFERED: 1
+    init: true
+    working_dir: /repo
+    volumes:
+      - ./utils:/repo/utils:ro
+    ports:
+      - 127.0.0.1:8080:8080

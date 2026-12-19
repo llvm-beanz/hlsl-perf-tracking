@@ -37,3 +37,45 @@ To try a change quickly, start the workflow by hand with a `test-filter` such as
 build configured with `-DOFFLOADTEST_ENABLE_PROFILING=ON` and
 `-DOFFLOADTEST_SHADER_ANALYZER=<path>`. On Windows the analyzer must be an `.exe`,
 so use `utils/make_launcher.py` to wrap `shader-analyze.py`.
+
+## Publishing
+
+When a profiling run finishes, [Publish profiles](.github/workflows/publish.yaml)
+copies its artifacts to a Cloudflare R2 bucket and updates the small files that the
+website loads. Runs with a `test-filter`, or of other branches or forks, are left
+out of the history. `utils/publish_profiles.py` does the work and describes the
+files.
+
+The bucket has two folders. `raw/` is the permanent record. `data/` can always be
+regenerated from it by running the workflow with `rebuild`.
+
+### Setup
+
+1. In Cloudflare, create an R2 bucket and connect a custom domain to it. The
+   `r2.dev` address works for a first try, but it's rate limited.
+2. Add this CORS policy to the bucket. The second address allows local previews.
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://llvm-beanz.github.io", "http://localhost:1313"],
+       "AllowedMethods": ["GET", "HEAD"]
+     }
+   ]
+   ```
+3. Create an R2 API token with "Object Read & Write" access to only this bucket.
+4. In this repository's settings, under "Secrets and variables" > "Actions", add:
+
+   | Kind | Name | Value |
+   |---|---|---|
+   | Secret | `R2_ACCESS_KEY_ID` | From the token |
+   | Secret | `R2_SECRET_ACCESS_KEY` | From the token |
+   | Variable | `R2_ACCOUNT_ID` | Your Cloudflare account ID |
+   | Variable | `R2_BUCKET` | The bucket's name |
+   | Variable | `DATA_URL` | `https://YOUR-DATA-DOMAIN/data` |
+5. Under "Pages", set the source to "GitHub Actions".
+
+## Website
+
+The site in [`site/`](site/README.md) deploys when changes to it reach `main`. To
+preview it locally, run `docker compose up` and open http://localhost:1313.

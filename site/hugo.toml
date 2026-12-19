@@ -1,0 +1,21 @@
+title = 'HLSL Compiler Performance'
+locale = 'en-us'
+
+# The website's address. The deploy workflow replaces it with the real one.
+baseURL = 'https://llvm-beanz.github.io/hlsl-perf-tracking/'
+
+# Nothing here needs tag pages or feeds.
+disableKinds = ['taxonomy', 'term', 'rss']
+
+[params]
+  # Where the published data lives, without a trailing slash. The deploy workflow
+  # and compose.yaml set this through HUGO_PARAMS_DATAURL.
+  dataURL = ''
+  # Which machine's results to show: a folder name under dataURL.
+  dataset = 'windows-arm64'
+  repository = 'https://github.com/llvm-beanz/hlsl-perf-tracking'
+
+# Makes links between pages work wherever the site is hosted. Write them as
+# [text](/compare/) and Hugo adds the rest of the address.
+[markup.goldmark.renderHooks.link]
+  useEmbedded = 'always'

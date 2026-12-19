@@ -1,0 +1,5 @@
+{{- /* Suite-wide change in one metric over time.
+       {{< trend metric="compile_time" suites="dxc-d3d12,clang-d3d12" title="DirectX" >}}
+       "suites" is optional and defaults to all of them. */ -}}
+{{- if not (.Get "metric") }}{{ errorf "trend needs a metric: %s" .Position }}{{ end -}}
+<section class="panel" data-widget="trend" data-metric="{{ .Get "metric" }}" data-suites="{{ .Get "suites" }}" data-title="{{ .Get "title" }}"></section>

@@ -1,0 +1,171 @@
+import { loadIndex, loadRun } from "./data.js";
+import { previousRun } from "./overview.js";
+import {
+  changeCell, commitLink, formatTime, formatValue, h, readState, select, shortSha, sourceFor,
+  suiteName, testURL, writeState,
+} from "./ui.js";
+
+const DAY = 86400000;
+const PAGE = 100;
+
+export async function compare(element) {
+  const index = await loadIndex();
+  const state = readState();
+  let limit = PAGE;
+
+  // A side is written as "<run id>/<suite>".
+  function parse(text) {
+    const at = text?.lastIndexOf("/") ?? -1;
+    const run = index.byId.get(text?.slice(0, at)), suite = text?.slice(at + 1);
+    return run && suite in run.suites ? { run, suite } : null;
+  }
+  const id = ({ run, suite }) => `${run.id}/${suite}`;
+  function fallback() {
+    const run = index.runs.filter((other) => Object.keys(other.suites).length).pop();
+    if (!run) throw new Error("no run has any measurements yet");
+    return { run, suite: index.suites.find((suite) => suite.startsWith("clang") && suite in run.suites) ?? Object.keys(run.suites)[0] };
+  }
+
+  function side(title, key, current) {
+    const runs = index.runs.filter((run) => current.suite in run.suites).reverse();
+    return h("fieldset", null, h("legend", { class: "small" }, title),
+      select("Suite", index.suites.map((suite) => [suite, suiteName(suite)]), current.suite, (suite) => {
+        // Stay on the same run if it has that suite.
+        const run = suite in current.run.suites ? current.run : index.runs.filter((other) => suite in other.suites).pop();
+        if (run) update({ [key]: `${run.id}/${suite}` });
+        else render();
+      }, { id: `${key}-suite` }),
+      select("Run", runs.map((run) => [run.id, `${formatTime(run.ms)} · ${shortSha(sourceFor(run, current.suite))}`]),
+        current.run.id, (run) => update({ [key]: `${run}/${current.suite}` }), { id: `${key}-run` }));
+  }
+
+  const results = h("div");
+  let ticket = 0;
+  function update(change) {
+    Object.assign(state, change);
+    limit = PAGE;
+    render().catch(fail);
+  }
+  function fail(error) {
+    results.replaceChildren(h("p", { class: "error", role: "alert" }, `Couldn't load this comparison: ${error.message}.`));
+  }
+
+  async function render() {
+    const b = parse(state.b) ?? fallback();
+    const a = parse(state.a) ?? { run: previousRun(index, b.run, b.suite), suite: b.suite };
+    const stale = [state.a, state.b].some((text) => text && !parse(text));
+    Object.assign(state, { a: id(a), b: id(b) });
+    writeState(state);
+
+    const earlier = (days) => index.runs.filter((run) => b.suite in run.suites && run.ms <= b.run.ms - days * DAY).pop();
+    const other = b.suite.startsWith("clang") ? b.suite.replace("clang", "dxc") : b.suite.replace("dxc", "clang");
+    const shortcuts = [
+      ["Previous run", previousRun(index, b.run, b.suite), b.suite],
+      ["7 days earlier", earlier(7), b.suite],
+      ["30 days earlier", earlier(30), b.suite],
+      [`${suiteName(other)}, same run`, other in b.run.suites ? b.run : null, other],
+    ].filter(([, run]) => run);
+    const focused = document.activeElement?.id;
+    const threshold = Math.max(0, Number(state.threshold ?? 2) || 0);
+    element.replaceChildren(
+      stale ? h("p", { class: "panel", role: "alert" }, "This link names a run that isn't in the data, so a default is shown instead.") : "",
+      h("div", { class: "pair" }, side("Baseline", "a", a), side("Compared with", "b", b)),
+      h("div", { class: "controls" },
+        shortcuts.map(([text, run, suite]) => h("button", { class: "action", onclick: () => update({ a: `${run.id}/${suite}` }) }, text)),
+        h("button", { class: "action", onclick: () => update({ a: id(b), b: id(a) }) }, "Swap")),
+      results);
+    if (focused) document.getElementById(focused)?.focus();
+
+    const mine = ++ticket;
+    const [before, after] = await Promise.all([loadRun(a.run.id, a.suite), loadRun(b.run.id, b.suite)]);
+    if (mine === ticket) show(a, b, before, after, threshold);
+  }
+
+  function show(a, b, before, after, percent) {
+    const metrics = after.metrics.filter((metric) => before.metrics.includes(metric) && index.metrics[metric]);
+    const threshold = percent / 100;
+    const rows = [], summary = [];
+    for (const metric of metrics) {
+      const i = before.metrics.indexOf(metric), j = after.metrics.indexOf(metric);
+      const total = { metric, count: 0, logs: 0, ratios: 0, worse: 0, better: 0 };
+      for (const [test, values] of Object.entries(after.tests)) {
+        const from = before.tests[test]?.[i], to = values[j];
+        if (from == null || to == null) continue;
+        const change = from === to ? 0 : from ? to / from - 1 : Infinity;
+        rows.push({ test, metric, from, to, change });
+        total.count++;
+        if (from > 0 && to > 0) {
+          total.logs += Math.log(to / from);
+          total.ratios++;
+        }
+        if (change > threshold) total.worse++;
+        if (change < -threshold) total.better++;
+      }
+      summary.push(total);
+    }
+    rows.sort((x, y) => Math.abs(y.change) - Math.abs(x.change) || x.test.localeCompare(y.test));
+    const only = (one, two) => Object.keys(one.tests).filter((test) => !(test in two.tests)).sort();
+    const added = only(after, before), removed = only(before, after);
+    const apis = new Set([a.suite, b.suite].map((suite) => suite.split("-").pop()));
+
+    const body = h("tbody"), count = h("p", { class: "note", role: "status" });
+    const more = h("button", { class: "action", onclick: () => { limit += PAGE; fill(); } });
+    function fill() {
+      const query = (state.q ?? "").toLowerCase(), show = state.show ?? "changed";
+      const shown = rows.filter((row) =>
+        (!state.metric || row.metric === state.metric) && row.test.toLowerCase().includes(query) &&
+        (show === "all" || (show === "worse" ? row.change > threshold
+          : show === "better" ? row.change < -threshold : Math.abs(row.change) > threshold)));
+      count.textContent = `${shown.length} of ${rows.length} measurements`;
+      more.hidden = shown.length <= limit;
+      more.textContent = `Show more (${shown.length - limit} left)`;
+      body.replaceChildren(...shown.slice(0, limit).map((row) => {
+        const { label, unit } = index.metrics[row.metric];
+        return h("tr", null,
+          h("td", null, h("a", { href: testURL(row.test, row.metric) }, row.test), h("div", { class: "small" }, label)),
+          h("td", { class: "n" }, formatValue(row.from, unit)),
+          h("td", { class: "n" }, formatValue(row.to, unit)),
+          h("td", { class: "n" }, changeCell(row.change, threshold)));
+      }));
+    }
+    const filter = (change) => {
+      Object.assign(state, change);
+      limit = PAGE;
+      writeState(state);
+      fill();
+    };
+    const describe = ({ run, suite }) => [suiteName(suite), " ", commitLink(sourceFor(run, suite))];
+    results.replaceChildren(
+      h("section", { class: "panel" },
+        h("div", { class: "head" },
+          h("div", null, h("h3", null, "Summary"),
+            h("p", { class: "note" }, ...describe(a), " to ", ...describe(b), ". Overall change is the geometric mean across tests that passed in both. Lower is better.")),
+          h("label", null, "Ignore changes under (%)", h("input", {
+            type: "number", min: 0, step: 0.5, value: percent, id: "threshold",
+            onchange: (event) => update({ threshold: event.target.value }),
+          }))),
+        apis.size > 1 ? h("p", { class: "note" }, "DirectX and Vulkan use different instruction sets, so don't compare their instruction counts.") : null,
+        h("div", { class: "scroll" }, h("table", null,
+          h("thead", null, h("tr", null, h("th", null, "Metric"), h("th", { class: "n" }, "Overall"),
+            h("th", { class: "n" }, "Worse"), h("th", { class: "n" }, "Better"), h("th", { class: "n optional" }, "Tests"))),
+          h("tbody", null, summary.map((total) => h("tr", null,
+            h("td", null, index.metrics[total.metric].label),
+            h("td", { class: "n" }, changeCell(total.ratios ? Math.exp(total.logs / total.ratios) - 1 : null, 0.001)),
+            h("td", { class: "n" }, total.worse), h("td", { class: "n" }, total.better),
+            h("td", { class: "n optional" }, total.count))))))),
+      h("section", { class: "panel" }, h("h3", null, "Tests"),
+        h("div", { class: "controls" },
+          select("Metric", [["", "All metrics"], ...metrics.map((metric) => [metric, index.metrics[metric].label])], state.metric ?? "", (metric) => filter({ metric })),
+          select("Show", [["changed", "Changed"], ["worse", "Worse"], ["better", "Better"], ["all", "Everything"]], state.show ?? "changed", (show) => filter({ show })),
+          h("label", { class: "wide" }, "Find a test", h("input", { type: "search", value: state.q ?? "", oninput: (event) => filter({ q: event.target.value }) }))),
+        count,
+        h("div", { class: "scroll" }, h("table", null,
+          h("thead", null, h("tr", null, h("th", null, "Test"), h("th", { class: "n" }, "Baseline"), h("th", { class: "n" }, "Compared"), h("th", { class: "n" }, "Change"))),
+          body)), more),
+      added.length || removed.length ? h("section", { class: "panel" }, h("h3", null, "Passed in only one of them"),
+        [["Only in the baseline", removed], ["Only in the one compared", added]].filter(([, tests]) => tests.length).map(([title, tests]) =>
+          h("details", null, h("summary", null, `${title} (${tests.length})`), h("ul", null, tests.map((test) => h("li", null, test)))))) : "");
+    fill();
+  }
+  await render();
+}

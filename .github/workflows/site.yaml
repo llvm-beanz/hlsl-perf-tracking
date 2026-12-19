@@ -1,0 +1,71 @@
+name: Website
+
+# Checks that the website builds on pull requests, and deploys it to GitHub Pages
+# from main. New profiles don't need a deployment; see publish.yaml.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, compose.yaml, .github/workflows/site.yaml]
+  pull_request:
+    paths: [site/**, compose.yaml, .github/workflows/site.yaml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    env:
+      DEPLOY: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
+      - name: Install Hugo
+        run: |
+          version=$(sed -n 's|.*gohugoio/hugo:v||p' compose.yaml)
+          curl -fsSL "https://github.com/gohugoio/hugo/releases/download/v${version}/hugo_${version}_linux-amd64.tar.gz" |
+            tar -xz -C "$RUNNER_TEMP" hugo
+      - name: Find the website's address
+        id: pages
+        if: env.DEPLOY == 'true'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Build
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url || 'https://example.invalid' }}
+          HUGO_PARAMS_DATAURL: ${{ vars.DATA_URL }}
+        run: |
+          if [ -z "$HUGO_PARAMS_DATAURL" ]; then
+            if [ "$DEPLOY" = true ]; then
+              echo "::error::Set the DATA_URL repository variable to the address of the published data"
+              exit 1
+            fi
+            export HUGO_PARAMS_DATAURL=https://example.invalid/data
+          fi
+          "$RUNNER_TEMP/hugo" --source site --minify --panicOnWarning --baseURL "${BASE_URL%/}/"
+      - name: Upload the website
+        if: env.DEPLOY == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/public
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
