@@ -47,10 +47,10 @@ def sample_runs(root, count):
     rng = random.Random(1)
     now = datetime.now(timezone.utc).replace(minute=23, second=0, microsecond=0)
     base = {
-        test: (rng.uniform(15e3, 90e3), rng.uniform(4e3, 40e3), rng.randint(12, 400))
+        test: (rng.uniform(3e3, 12e3), rng.uniform(4e3, 40e3), rng.randint(12, 400))
         for test in TESTS
     }
-    speed = {"dxc-d3d12": 1.0, "clang-d3d12": 1.7, "dxc-vk": 1.2, "clang-vk": 1.9}
+    speed = {"dxc-d3d12": 1.0, "clang-d3d12": 26, "dxc-vk": 0.9, "clang-vk": 27}
     size = {"dxc-d3d12": 1.0, "clang-d3d12": 1.08, "dxc-vk": 1.3, "clang-vk": 1.42}
     for n in range(count):
         directory = root / f"run-{n}"

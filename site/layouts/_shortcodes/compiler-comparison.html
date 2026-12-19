@@ -1,0 +1,4 @@
+{{- /* DXC against Clang in the latest run, with a tile per metric and API.
+       {{< compiler-comparison metrics="compile_time,execute_time" >}} */ -}}
+{{- if not (.Get "metrics") }}{{ errorf "compiler-comparison needs metrics: %s" .Position }}{{ end -}}
+<div class="tiles" data-widget="compiler-comparison" data-metrics="{{ .Get "metrics" }}"></div>

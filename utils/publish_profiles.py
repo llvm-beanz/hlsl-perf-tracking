@@ -10,6 +10,7 @@ machine, named by the profiling workflow:
 
   data/<dataset>/index.json              runs, metrics and suites
   data/<dataset>/overview.json           suite-wide trend of every metric
+  data/<dataset>/compilers.json          DXC against Clang in every run
   data/<dataset>/tests.json              names of all tests
   data/<dataset>/tests/<test>.json       history of one test
   data/<dataset>/runs/<run>/<suite>.json every test in one run, for comparisons
@@ -41,6 +42,7 @@ SCHEMA = 1
 
 # Suites in display order. The order also decides each suite's chart color.
 SUITES = ["dxc-d3d12", "clang-d3d12", "dxc-vk", "clang-vk"]
+APIS = ["d3d12", "vk"]
 
 # Timings: metric -> (label, trace kind, probe name in the summaries).
 # "command" is the whole compiler invocation. Execution uses ExecuteProgram
@@ -229,6 +231,7 @@ def add_runs(directories, data, raw=None):
             print(f"Added {name} to {dataset}: {', '.join(suites) or 'no suites'}")
 
         overview = Overview(index["runs"])
+        compilers = Compilers(len(index["runs"]))
         names = set(updates)
         if (root / "tests").is_dir():
             names |= {
@@ -241,7 +244,9 @@ def add_runs(directories, data, raw=None):
             history = update_history(history, touched, updates.get(test, {}))
             write(path, history)
             overview.add(history)
+            compilers.add(history)
         write(root / "overview.json", overview.result())
+        write(root / "compilers.json", compilers.result())
         write(root / "tests.json", sorted(names))
         # Last, because the site treats everything listed here as available.
         write(
@@ -317,6 +322,49 @@ class Overview:
                     if tests[i]:
                         index[i] = round(math.exp(level), 5)
                 result.setdefault(suite, {})[metric] = {"index": index, "tests": tests}
+        return result
+
+
+class Compilers:
+    """DXC against Clang within each run, computed from one test at a time.
+
+    Each side is the geometric mean over the tests that both compilers passed on
+    that API in that run. Dividing one by the other therefore gives the geometric
+    mean of the per-test ratios.
+    """
+
+    def __init__(self, size):
+        self.size = size
+        self.sums = defaultdict(lambda: [[0.0, 0.0, 0] for _ in range(size)])
+
+    def add(self, history):
+        for api in APIS:
+            dxc, clang = history.get(f"dxc-{api}", {}), history.get(f"clang-{api}", {})
+            for metric in dxc.keys() & clang.keys():
+                sums = self.sums[api, metric]
+                for i, (a, b) in enumerate(zip(dxc[metric], clang[metric])):
+                    if a and b:  # A ratio needs both to be present and not zero.
+                        sums[i][0] += math.log(a)
+                        sums[i][1] += math.log(b)
+                        sums[i][2] += 1
+
+    def result(self):
+        def means(sums, side):
+            return [
+                float(f"{math.exp(entry[side] / entry[2]):.5g}") if entry[2] else None
+                for entry in sums
+            ]
+
+        result = {}
+        for api in APIS:
+            for metric in METRICS:
+                sums = self.sums.get((api, metric), [])
+                if any(entry[2] for entry in sums):
+                    result.setdefault(api, {})[metric] = {
+                        "dxc": means(sums, 0),
+                        "clang": means(sums, 1),
+                        "tests": [entry[2] for entry in sums],
+                    }
         return result
 
 

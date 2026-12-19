@@ -1,12 +1,15 @@
 // Fills in the placeholders that the shortcodes in layouts/_shortcodes create.
 // To add one, write a function that takes the element and list it here.
 import { compare } from "./compare.js";
+import { compilerComparison, compilerTrend } from "./compilers.js";
 import { latestRun, summaryTable, trend } from "./overview.js";
 import { testHistory } from "./test-history.js";
 import { h } from "./ui.js";
 
 const WIDGETS = {
   compare,
+  "compiler-comparison": compilerComparison,
+  "compiler-trend": compilerTrend,
   "latest-run": latestRun,
   "summary-table": summaryTable,
   "test-history": testHistory,

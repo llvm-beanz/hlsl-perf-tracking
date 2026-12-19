@@ -14,7 +14,8 @@ function extent(values) {
 
 // lines: [{ label, color, points: [{ run, value, note }] }], oldest point first.
 // onPick(run, line) is called when the reader chooses a point.
-export function lineChart(lines, { format, formatAxis = format, onPick }) {
+// reference: { value, label } keeps a dashed line at that value in view.
+export function lineChart(lines, { format, formatAxis = format, onPick, reference }) {
   lines = lines.filter((line) => line.points.length);
   if (!lines.length) return h("p", { class: "note" }, "There is no data for this yet.");
   const points = lines.flatMap((line) => line.points);
@@ -25,11 +26,12 @@ export function lineChart(lines, { format, formatAxis = format, onPick }) {
   function draw(width) {
     let [x0, x1] = extent(times);
     if (x0 === x1) [x0, x1] = [x0 - 43200000, x1 + 43200000];
-    let [y0, y1] = extent(points.map((point) => point.value));
+    let [y0, y1] = extent([...points.map((point) => point.value), ...(reference ? [reference.value] : [])]);
     const margin = (y1 - y0) * 0.08 || Math.abs(y1) * 0.02 || 0.01;
     [y0, y1] = [y0 - margin, y1 + margin];
-    const rough = (y1 - y0) / 4, magnitude = 10 ** Math.floor(Math.log10(rough));
-    const step = [1, 2, 5, 10].find((n) => n * magnitude >= rough) * magnitude;
+    // The largest round step that still labels the axis at least twice.
+    const rough = (y1 - y0) / 2.5, magnitude = 10 ** Math.floor(Math.log10(rough));
+    const step = [5, 2, 1].find((n) => n * magnitude <= rough) * magnitude;
     const x = (ms) => LEFT + ((ms - x0) / (x1 - x0)) * (width - LEFT - RIGHT);
     const y = (value) => TOP + ((y1 - value) / (y1 - y0)) * (HEIGHT - TOP - BOTTOM);
 
@@ -42,7 +44,12 @@ export function lineChart(lines, { format, formatAxis = format, onPick }) {
         s("line", { x1: LEFT, x2: width - RIGHT, y1: y(i * step), y2: y(i * step), stroke: "var(--grid)" }),
         s("text", { x: LEFT - 8, y: y(i * step) + 4, "text-anchor": "end" }, formatAxis(i * step)));
     }
-    const labels = Math.max(2, Math.min(7, Math.floor((width - LEFT - RIGHT) / 90)));
+    if (reference) {
+      const at = y(reference.value);
+      svg.append(s("line", { x1: LEFT, x2: width - RIGHT, y1: at, y2: at, stroke: "var(--ink-2)", "stroke-dasharray": "4 4" }));
+    }
+    const days = Math.floor((x1 - x0) / 86400000) + 1; // Don't repeat a date.
+    const labels = Math.max(2, Math.min(7, days, Math.floor((width - LEFT - RIGHT) / 90)));
     for (let i = 0; i < labels; i++) {
       const ms = x0 + ((x1 - x0) * i) / (labels - 1);
       const anchor = i === 0 ? "start" : i === labels - 1 ? "end" : "middle";
@@ -128,6 +135,7 @@ export function lineChart(lines, { format, formatAxis = format, onPick }) {
   return box;
 }
 
-export const legend = (lines) =>
-  h("div", { class: "legend" }, lines.map((line) =>
-    h("span", null, h("i", { class: "key", style: `background:${line.color}` }), line.label)));
+export const legend = (lines, reference) =>
+  h("div", { class: "legend" },
+    lines.map((line) => h("span", null, h("i", { class: "key", style: `background:${line.color}` }), line.label)),
+    reference ? h("span", null, h("i", { class: "key dashed" }), reference.label) : null);

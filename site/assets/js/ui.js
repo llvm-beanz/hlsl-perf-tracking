@@ -27,6 +27,7 @@ export const suiteName = (suite) => suite.split("-").map((part) => SUITE_NAMES[p
 const number = (digits) => new Intl.NumberFormat("en-US", { maximumFractionDigits: digits });
 export function formatNumber(value) {
   const size = Math.abs(value);
+  if (size < 1e-9) return "0"; // Rounding errors would otherwise show as "-0".
   return number(size >= 1000 ? 0 : size >= 100 ? 1 : size >= 1 ? 2 : 4).format(value);
 }
 export const formatValue = (value, unit) =>
@@ -34,6 +35,7 @@ export const formatValue = (value, unit) =>
 export function formatChange(change, digits = 2) {
   if (change == null) return "–";
   if (!Number.isFinite(change)) return "was 0";
+  if (change >= 10) return `+${number(0).format(change * 100)}%`;
   const text = (Math.abs(change) * 100).toFixed(digits);
   return (Number(text) === 0 ? "" : change > 0 ? "+" : "−") + text + "%";
 }

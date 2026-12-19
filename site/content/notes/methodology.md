@@ -14,8 +14,18 @@ Each run is compared with the one before it using only the tests that passed in
 both, and those changes are combined as a geometric mean. Every test counts
 equally, and adding or fixing tests doesn't move the line.
 
-Because each line starts at zero, trend charts show how a compiler has changed, not
-which compiler is faster. To see that, use [Compare runs](/compare/).
+Because each line starts at zero, these charts show how a compiler has changed, not
+which compiler is faster.
+
+## Comparing DXC and Clang
+
+[DXC vs Clang](/dxc-vs-clang/) compares the two compilers within the same run and on
+the same API, using only the tests that both of them passed. The times shown are
+geometric means, so every test counts equally however long it takes.
+
+Unlike the other trends, this one can shift a little when a new test starts passing,
+because the set of shared tests changes. Point at the chart to see how many tests
+each run compared.
 
 ## What to watch out for
 

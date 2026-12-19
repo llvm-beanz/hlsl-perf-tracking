@@ -32,6 +32,7 @@ export function loadIndex() {
   return index;
 }
 export const loadOverview = () => load("overview.json");
+export const loadCompilers = () => load("compilers.json");
 export const loadTests = () => load("tests.json");
 export const loadTest = (name) => load(`tests/${name}.json`);
 export const loadRun = (run, suite) => load(`runs/${run}/${suite}.json`);

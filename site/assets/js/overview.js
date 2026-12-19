@@ -23,6 +23,15 @@ export const openComparison = (index, metric) => (run, { suite }) => {
 
 let range = "90";
 const redraw = new Set(); // Changing the range applies to every trend on the page.
+export function followRange(draw) {
+  redraw.add(draw);
+  draw();
+}
+export const currentRange = () => range;
+export const rangePicker = () => select("Range", RANGES, range, (value) => {
+  range = value;
+  redraw.forEach((draw) => draw());
+});
 
 export async function trend(element) {
   const [index, overview] = await Promise.all([loadIndex(), loadOverview()]);
@@ -48,15 +57,11 @@ export async function trend(element) {
       for (const point of points) point.value = point.value / first - 1;
       return { suite, label: suiteName(suite), color: suiteColor(index, suite), points };
     });
-    const picker = select("Range", RANGES, range, (value) => {
-      range = value;
-      redraw.forEach((draw) => draw());
-    });
     element.replaceChildren(
       h("div", { class: "head" },
         h("div", null, h("h3", null, title || info.label),
           h("p", { class: "note" }, `${info.label}: change since the start of the range, across all passing tests. Lower is better.`)),
-        picker),
+        rangePicker()),
       legend(lines),
       lineChart(lines, {
         format: (value) => formatChange(value),
@@ -64,8 +69,7 @@ export async function trend(element) {
         onPick: openComparison(index, metric),
       }));
   }
-  redraw.add(render);
-  render();
+  followRange(render);
 }
 
 export async function summaryTable(element) {

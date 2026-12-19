@@ -1,0 +1,5 @@
+{{- /* DXC against Clang over time, with a line per API.
+       {{< compiler-trend metric="compile_time" title="Compile time" >}}
+       "title" is optional. */ -}}
+{{- if not (.Get "metric") }}{{ errorf "compiler-trend needs a metric: %s" .Position }}{{ end -}}
+<section class="panel" data-widget="compiler-trend" data-metric="{{ .Get "metric" }}" data-title="{{ .Get "title" }}"></section>
