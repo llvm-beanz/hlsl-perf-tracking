@@ -1,9 +1,11 @@
 import { legend, lineChart } from "./chart.js";
-import { loadIndex, loadTest, loadTests } from "./data.js";
+import { loadIndex, loadTest, loadTests, site } from "./data.js";
 import { openComparison, RANGES, since } from "./overview.js";
 import {
   formatNumber, formatValue, h, readState, select, shortSha, sourceFor, suiteColor, suiteName, writeState,
 } from "./ui.js";
+
+const sourceURL = (name) => `${site.testSource}/${name.split("/").map(encodeURIComponent).join("/")}`;
 
 export async function testHistory(element) {
   const [index, tests] = await Promise.all([loadIndex(), loadTests()]);
@@ -53,7 +55,9 @@ export async function testHistory(element) {
     results.replaceChildren(
       h("section", { class: "panel" },
         h("div", { class: "head" },
-          h("div", null, h("h3", null, state.name), h("p", { class: "note" }, `${label}${unit ? ` in ${unit}` : ""}. Lower is better.`)),
+          h("div", null, h("h3", null, state.name),
+            h("p", { class: "note" }, `${label}${unit ? ` in ${unit}` : ""}. Lower is better. `,
+              h("a", { href: sourceURL(state.name) }, "View test on GitHub"))),
           h("div", { class: "head" },
             select("Metric", metrics.map((name) => [name, index.metrics[name].label]), metric, (value) => set({ metric: value })),
             select("Range", RANGES, range, (value) => set({ range: value })))),

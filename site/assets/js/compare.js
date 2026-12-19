@@ -1,8 +1,10 @@
 import { loadIndex, loadRun } from "./data.js";
+import { legend } from "./chart.js";
+import { histogram, largestChanges, scatter } from "./distribution.js";
 import { previousRun } from "./overview.js";
 import {
   changeCell, commitLink, formatTime, formatValue, h, readState, select, shortSha, sourceFor,
-  suiteName, testURL, writeState,
+  suiteColor, suiteName, testURL, writeState,
 } from "./ui.js";
 
 const DAY = 86400000;
@@ -110,21 +112,63 @@ export async function compare(element) {
     const added = only(after, before), removed = only(before, after);
     const apis = new Set([a.suite, b.suite].map((suite) => suite.split("-").pop()));
 
+    if (!metrics.length) {
+      results.replaceChildren(h("p", { class: "panel" }, "These runs have no measurements in common."));
+      return;
+    }
+    if (!metrics.includes(state.metric)) state.metric = metrics[0];
+    const same = a.suite === b.suite;
+    const names = [a, b].map(({ run, suite }, i) =>
+      same ? `${i ? "Compared" : "Baseline"} ${shortSha(sourceFor(run, suite))}` : suiteName(suite));
+    // The baseline is gray, since both sides can be the same suite.
+    const colors = ["var(--ink-2)", suiteColor(index, b.suite)];
+
+    const charts = h("div"), summaryRows = h("tbody");
+    function drawCharts() {
+      const { label, unit } = index.metrics[state.metric];
+      const log = state.scale !== "linear";
+      const query = (state.q ?? "").toLowerCase();
+      const matching = rows.filter((row) => row.metric === state.metric && row.test.toLowerCase().includes(query));
+      const shown = log ? matching.filter((row) => row.from > 0 && row.to > 0) : matching;
+      const hidden = matching.length - shown.length;
+      const options = { names, colors, metric: state.metric, unit, log, threshold };
+      const left = hidden ? ` ${hidden} with a value of zero can't be drawn on a log scale.` : "";
+      charts.replaceChildren(...(!shown.length ? [h("section", { class: "panel" }, h("p", { class: "note" }, `No tests to draw.${left}`))] : [
+        h("div", { class: "tiles" },
+          h("section", { class: "panel tile" }, h("h3", null, `${label} of each test`),
+            h("p", { class: "note" }, `Tests above the dashed line went up. Select one to see its history.${left}`),
+            scatter(shown, options)),
+          h("section", { class: "panel tile" }, h("h3", null, `Distribution of ${label.toLowerCase()}`),
+            legend(names.map((name, i) => ({ label: name, color: colors[i] }))),
+            histogram(shown, options))),
+        h("section", { class: "panel" }, h("h3", null, "Largest changes"),
+          h("p", { class: "note" }, `By difference in ${label.toLowerCase()}, rather than percentage.`),
+          largestChanges(matching, options)),
+      ]));
+    }
+    function drawSummary() {
+      summaryRows.replaceChildren(...summary.map((total) => h("tr", { class: total.metric === state.metric ? "selected" : null },
+        h("td", null, h("button", { class: "link", onclick: () => filter({ metric: total.metric }) }, index.metrics[total.metric].label)),
+        h("td", { class: "n" }, changeCell(total.ratios ? Math.exp(total.logs / total.ratios) - 1 : null, 0.001)),
+        h("td", { class: "n" }, total.worse), h("td", { class: "n" }, total.better),
+        h("td", { class: "n optional" }, total.count))));
+    }
+
     const body = h("tbody"), count = h("p", { class: "note", role: "status" });
     const more = h("button", { class: "action", onclick: () => { limit += PAGE; fill(); } });
     function fill() {
       const query = (state.q ?? "").toLowerCase(), show = state.show ?? "changed";
-      const shown = rows.filter((row) =>
-        (!state.metric || row.metric === state.metric) && row.test.toLowerCase().includes(query) &&
+      const measured = rows.filter((row) => row.metric === state.metric);
+      const shown = measured.filter((row) => row.test.toLowerCase().includes(query) &&
         (show === "all" || (show === "worse" ? row.change > threshold
           : show === "better" ? row.change < -threshold : Math.abs(row.change) > threshold)));
-      count.textContent = `${shown.length} of ${rows.length} measurements`;
+      count.textContent = `${shown.length} of ${measured.length} tests`;
       more.hidden = shown.length <= limit;
       more.textContent = `Show more (${shown.length - limit} left)`;
       body.replaceChildren(...shown.slice(0, limit).map((row) => {
-        const { label, unit } = index.metrics[row.metric];
+        const { unit } = index.metrics[row.metric];
         return h("tr", null,
-          h("td", null, h("a", { href: testURL(row.test, row.metric) }, row.test), h("div", { class: "small" }, label)),
+          h("td", null, h("a", { href: testURL(row.test, row.metric) }, row.test)),
           h("td", { class: "n" }, formatValue(row.from, unit)),
           h("td", { class: "n" }, formatValue(row.to, unit)),
           h("td", { class: "n" }, changeCell(row.change, threshold)));
@@ -134,8 +178,12 @@ export async function compare(element) {
       Object.assign(state, change);
       limit = PAGE;
       writeState(state);
+      metricPicker.querySelector("select").value = state.metric;
+      drawSummary();
+      drawCharts();
       fill();
     };
+    const metricPicker = select("Metric", metrics.map((metric) => [metric, index.metrics[metric].label]), state.metric, (metric) => filter({ metric }));
     const describe = ({ run, suite }) => [suiteName(suite), " ", commitLink(sourceFor(run, suite))];
     results.replaceChildren(
       h("section", { class: "panel" },
@@ -150,16 +198,14 @@ export async function compare(element) {
         h("div", { class: "scroll" }, h("table", null,
           h("thead", null, h("tr", null, h("th", null, "Metric"), h("th", { class: "n" }, "Overall"),
             h("th", { class: "n" }, "Worse"), h("th", { class: "n" }, "Better"), h("th", { class: "n optional" }, "Tests"))),
-          h("tbody", null, summary.map((total) => h("tr", null,
-            h("td", null, index.metrics[total.metric].label),
-            h("td", { class: "n" }, changeCell(total.ratios ? Math.exp(total.logs / total.ratios) - 1 : null, 0.001)),
-            h("td", { class: "n" }, total.worse), h("td", { class: "n" }, total.better),
-            h("td", { class: "n optional" }, total.count))))))),
+          summaryRows))),
+      h("div", { class: "controls" }, metricPicker,
+        select("Chart scale", [["log", "Log"], ["linear", "Linear"]], state.scale ?? "log", (scale) => filter({ scale })),
+        h("label", { class: "wide" }, "Find a test", h("input", { type: "search", value: state.q ?? "", oninput: (event) => filter({ q: event.target.value }) }))),
+      charts,
       h("section", { class: "panel" }, h("h3", null, "Tests"),
         h("div", { class: "controls" },
-          select("Metric", [["", "All metrics"], ...metrics.map((metric) => [metric, index.metrics[metric].label])], state.metric ?? "", (metric) => filter({ metric })),
-          select("Show", [["changed", "Changed"], ["worse", "Worse"], ["better", "Better"], ["all", "Everything"]], state.show ?? "changed", (show) => filter({ show })),
-          h("label", { class: "wide" }, "Find a test", h("input", { type: "search", value: state.q ?? "", oninput: (event) => filter({ q: event.target.value }) }))),
+          select("Show", [["changed", "Changed"], ["worse", "Worse"], ["better", "Better"], ["all", "Everything"]], state.show ?? "changed", (show) => filter({ show }))),
         count,
         h("div", { class: "scroll" }, h("table", null,
           h("thead", null, h("tr", null, h("th", null, "Test"), h("th", { class: "n" }, "Baseline"), h("th", { class: "n" }, "Compared"), h("th", { class: "n" }, "Change"))),
@@ -167,6 +213,8 @@ export async function compare(element) {
       added.length || removed.length ? h("section", { class: "panel" }, h("h3", null, "Passed in only one of them"),
         [["Only in the baseline", removed], ["Only in the one compared", added]].filter(([, tests]) => tests.length).map(([title, tests]) =>
           h("details", null, h("summary", null, `${title} (${tests.length})`), h("ul", null, tests.map((test) => h("li", null, test)))))) : "");
+    drawSummary();
+    drawCharts();
     fill();
   }
   await render();

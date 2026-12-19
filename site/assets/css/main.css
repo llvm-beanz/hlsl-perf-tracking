@@ -67,6 +67,13 @@ button.action:hover { background: var(--wash); }
 .chart { position: relative; min-height: 270px; touch-action: pan-y; }
 .chart svg { display: block; width: 100%; cursor: pointer; }
 .chart text { fill: var(--ink-2); font-size: 12px; }
+.tall { min-height: 380px; }
+.deltas { display: grid; grid-template-columns: minmax(0, auto) minmax(90px, 1fr) auto; align-items: center; gap: 6px 14px; font-size: 14px; }
+.deltas a { overflow-wrap: anywhere; }
+.delta { position: relative; height: 14px; }
+.delta span { position: absolute; height: 14px; }
+.up { background: var(--worse); border-radius: 0 4px 4px 0; }
+.down { background: var(--better); border-radius: 4px 0 0 4px; }
 .tip { position: absolute; top: 4px; width: 210px; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px #0002; padding: 8px 10px; font-size: 13px; color: var(--ink-2); }
 .tip b { color: var(--ink); font-variant-numeric: tabular-nums; }
 

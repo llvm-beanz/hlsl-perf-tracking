@@ -41,7 +41,7 @@ Put these on a line of their own in any page:
 | `{{< compiler-trend metric="compile_time" title="Compile time" >}}` | DXC against Clang over time. `title` is optional. |
 | `{{< summary-table days="7" >}}` | Recent change in every metric |
 | `{{< latest-run >}}` | Commits and test results of the latest run |
-| `{{< compare >}}` | Two runs, test by test |
+| `{{< compare >}}` | Two runs, with charts and a table of every test |
 | `{{< test-history >}}` | One test over time |
 
 Metrics: `compile_time`, `frontend_time`, `backend_time`, `execute_time`,
