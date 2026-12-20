@@ -13,3 +13,5 @@ six hours.
 {{< summary-table days="7" >}}
 
 {{< trend metric="compile_time" title="Compile time" >}}
+
+{{< trend metric="execute_time" title="Execution time" >}}
