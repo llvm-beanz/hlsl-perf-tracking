@@ -45,6 +45,7 @@ Put these on a line of their own in any page:
 | `{{< trend metric="compile_time" suites="dxc-vk,clang-vk" title="Vulkan" >}}` | Change in a metric over time. `suites` and `title` are optional. |
 | `{{< compiler-comparison metrics="compile_time,execute_time" >}}` | DXC against Clang in the latest run, on each API |
 | `{{< compiler-trend metric="compile_time" title="Compile time" >}}` | DXC against Clang over time. `title` is optional. |
+| `{{< compiler-counters >}}` | Change in every shader counter from DXC to Clang in the latest run |
 | `{{< summary-table days="7" >}}` | Recent change in every metric |
 | `{{< latest-run >}}` | Commits and test results of the latest run |
 | `{{< compare >}}` | Two runs, with charts and a table of every test |

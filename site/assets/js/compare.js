@@ -1,5 +1,6 @@
 import { loadIndex, loadRun } from "./data.js";
 import { legend } from "./chart.js";
+import { counterChart, counterTotals } from "./counters.js";
 import { histogram, largestChanges, scatter } from "./distribution.js";
 import { previousRun } from "./overview.js";
 import {
@@ -212,6 +213,10 @@ export async function compare(element) {
           h("thead", null, h("tr", null, h("th", null, "Metric"), h("th", { class: "n" }, "Overall"),
             h("th", { class: "n" }, "Worse"), h("th", { class: "n" }, "Better"), h("th", { class: "n optional" }, "Tests"))),
           summaryRows))),
+      // Counts of different instruction sets can't be compared.
+      apis.size > 1 ? "" : h("section", { class: "panel" }, h("h3", null, "Shader counters"),
+        h("p", { class: "note" }, "Change in the total over every test that passed in both. Larger shaders count for more here, while the summary counts every test equally."),
+        counterChart(index, [{ totals: counterTotals(index, before, after) }])),
       h("div", { class: "controls" }, metricPicker,
         select("Chart scale", [["log", "Log"], ["linear", "Linear"]], state.scale ?? "log", (scale) => filter({ scale })),
         h("label", { class: "wide" }, "Find a test", h("input", { type: "search", value: state.q ?? "", oninput: (event) => filter({ q: event.target.value }) }))),

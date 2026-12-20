@@ -12,3 +12,8 @@ a point on a chart to see that run test by test.
 Execution time is measured on the CPU and includes waiting for the GPU, so it moves
 around more than compile time. [How we measure](/notes/methodology/) explains how
 the comparison works.
+
+{{< compiler-counters >}}
+
+Fewer instructions doesn't always mean a faster shader. The counters also overlap, so
+they don't add up to the total.

@@ -1,6 +1,8 @@
-// Widgets that compare DXC with Clang: compiler-comparison and compiler-trend.
+// Widgets that compare DXC with Clang: compiler-comparison, compiler-counters and
+// compiler-trend.
 import { legend, lineChart } from "./chart.js";
-import { loadCompilers, loadIndex } from "./data.js";
+import { counterChart, counterTotals } from "./counters.js";
+import { loadCompilers, loadIndex, loadRun } from "./data.js";
 import { currentRange, followRange, rangePicker, since } from "./overview.js";
 import { compareURL, formatTime, formatValue, h, suiteColor, suiteName } from "./ui.js";
 
@@ -56,6 +58,27 @@ export async function compilerComparison(element) {
       run !== index.runs[index.runs.length - 1] ? h("p", { class: "note" }, `From the run on ${formatTime(run.ms)}.`) : null);
   }
   element.replaceChildren(...metrics.flatMap((metric) => Object.keys(APIS).map((api) => tile(metric, api))));
+}
+
+export async function compilerCounters(element) {
+  const index = await loadIndex();
+  const series = (await Promise.all(Object.entries(APIS).map(async ([api, label]) => {
+    const suites = [`dxc-${api}`, `clang-${api}`];
+    const run = index.runs.filter((other) => suites.every((suite) => suite in other.suites)).pop();
+    if (!run) return null;
+    const totals = counterTotals(index, ...await Promise.all(suites.map((suite) => loadRun(run.id, suite))));
+    return { api, label, run, totals, color: suiteColor(index, suites[1]) };
+  }))).filter(Boolean);
+  const title = h("h3", null, "Shader counters");
+  if (!series.length) {
+    element.replaceChildren(title, h("p", { class: "note" }, "No run has results from both compilers yet."));
+    return;
+  }
+  element.replaceChildren(title,
+    h("p", { class: "note" },
+      "Clang's totals against DXC's in the latest run, adding up every test that both passed. Larger shaders count for more. See every test for ",
+      series.flatMap(({ api, label, run }, i) => [i ? " or " : "", h("a", { href: compareCompilers(run, api, "instruction_count") }, label)]), "."),
+    counterChart(index, series));
 }
 
 export async function compilerTrend(element) {
