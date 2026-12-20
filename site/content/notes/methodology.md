@@ -3,9 +3,10 @@ title: How we measure
 weight: 10
 ---
 Every six hours, a Windows on Arm machine builds the latest Clang and DXC as release
-builds without assertions. It then runs the offload test suite four times: each
-compiler on DirectX and on Vulkan. Tests run one at a time, so they don't slow each
-other down.
+builds without assertions, both compiled with clang-cl. It then runs the offload test
+suite four times: each compiler on DirectX and on Vulkan. Four tests run at a time on
+a machine with 10 CPU cores. They share one GPU, so they can affect each other's
+execution times.
 
 ## Reading the trend charts
 

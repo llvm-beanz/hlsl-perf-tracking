@@ -11,7 +11,8 @@ six hours and on demand. On each self-hosted Windows machine in its matrix, it:
    [offload test suite](https://github.com/llvm/offload-test-suite) and
    [shader analyzers](https://github.com/llvm-beanz/dxil-tools).
 2. Runs the suite four times: DXC and Clang, each on DirectX and Vulkan. Tests
-   run one at a time to keep the timings steady.
+   run four at a time, which leaves most of the machine idle to keep the timings
+   steady.
 3. Uploads a `profiles-<machine>` artifact, kept for 90 days.
 
 | File | Contents |
@@ -28,8 +29,9 @@ traces or no shader statistics.
 DXIL and SPIR-V counters describe different instruction sets, so compare DXC with
 Clang on the same API rather than DirectX with Vulkan.
 
-Runners need Visual Studio with the C++ and ATL components for their
-architecture, CMake, Ninja, Python, Git Bash and the Vulkan SDK (for `spirv-dis`).
+Runners need Visual Studio with the C++, ATL and Clang components for their
+architecture (everything is built with clang-cl), CMake, Ninja, Python, Git Bash
+and the Vulkan SDK (for `spirv-dis`).
 
 To try a change quickly, start the workflow by hand with a `test-filter` such as
 `WaveOps`.

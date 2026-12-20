@@ -65,6 +65,23 @@ jobs:
         uses: llvm/actions/setup-windows@89a8cf80982d830faab019237860b344a6390c30 # main
         with:
           arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+      # Visual Studio includes clang-cl as an optional component, which isn't
+      # always on PATH. An x64 copy would run here too, but build for x64.
+      - name: Set up clang-cl
+        env:
+          VS_LLVM: ${{ runner.arch == 'ARM64' && 'ARM64' || 'x64' }}
+          TARGET: ${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}-pc-windows-msvc
+        run: |
+          vs_bin="$(cygpath -u "${VCINSTALLDIR:-missing}")/Tools/Llvm/$VS_LLVM/bin"
+          for clang_cl in "$(command -v clang-cl || true)" "$vs_bin/clang-cl.exe"; do
+            if [ -n "$clang_cl" ] && "$clang_cl" --version | grep "^Target: $TARGET"; then
+              "$clang_cl" --version
+              cygpath -w "$(dirname "$clang_cl")" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+          echo "::error::No clang-cl for $TARGET on PATH or in Visual Studio (C++ Clang Compiler for Windows)"
+          exit 1
       - name: Check out this repository
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # v6.0.1
         with:
@@ -123,13 +140,16 @@ jobs:
           tools/shader-analyze.exe --help
 
       # Both compilers use Release without assertions, so that timings reflect
-      # what users run.
+      # what users run. Both are built with clang-cl: changing the compiler, or
+      # updating it on a runner, can shift the timings.
       - name: Build DXC
         run: |
           root=$(pwd -W)
           cmake -G Ninja -S "$root/dxc" -B "$root/build/dxc" \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DCMAKE_C_COMPILER=clang-cl \
+            -DCMAKE_CXX_COMPILER=clang-cl \
             -DHLSL_DISABLE_SOURCE_GENERATION=ON \
             -C "$root/dxc/cmake/caches/PredefinedParams.cmake" \
             -C "$root/offloadtest/cmake/caches/sccache.cmake"
@@ -141,6 +161,8 @@ jobs:
           cmake -G Ninja -S "$root/llvm/llvm" -B "$root/build/llvm" \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DCMAKE_C_COMPILER=clang-cl \
+            -DCMAKE_CXX_COMPILER=clang-cl \
             -DPython3_EXECUTABLE="$root/venv/Scripts/python.exe" \
             "-DLLVM_EXTERNAL_PROJECTS=OffloadTest;dxil-tools" \
             -DLLVM_EXTERNAL_OFFLOADTEST_SOURCE_DIR="$root/offloadtest" \
