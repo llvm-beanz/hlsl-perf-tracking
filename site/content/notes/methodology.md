@@ -4,9 +4,8 @@ weight: 10
 ---
 Every six hours, a Windows on Arm machine builds the latest Clang and DXC as release
 builds without assertions, both compiled with clang-cl. It then runs the offload test
-suite four times: each compiler on DirectX and on Vulkan. Four tests run at a time on
-a machine with 10 CPU cores. They share one GPU, so they can affect each other's
-execution times.
+suite four times: each compiler on DirectX and on Vulkan. Tests run one at a time, so
+they don't slow each other down.
 
 ## Reading the trend charts
 
@@ -32,5 +31,8 @@ each run compared.
 
 - **Timings are noisy.** A single jump may not be real. Look for a level that holds
   over several runs.
+- **Pipeline creation is measured separately.** DirectX caches compiled shaders on
+  disk, so creating a pipeline can take many times longer on one run than the next.
+  Execution time leaves it out.
 - **Only passing tests count.** A test that fails partway would look faster.
 - **DXIL and SPIR-V counts aren't comparable.** They are different instruction sets.

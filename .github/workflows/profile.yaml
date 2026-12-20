@@ -197,7 +197,6 @@ jobs:
             --machine "$MACHINE" \
             --filter "$TEST_FILTER" \
             --source llvm=llvm --source dxc=dxc \
-            --jobs 2 \
             --source offload-test-suite=offloadtest --source dxil-tools=dxil-tools
       - name: Upload profiles
         if: ${{ !cancelled() }}

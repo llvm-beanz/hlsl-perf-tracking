@@ -11,8 +11,7 @@ six hours and on demand. On each self-hosted Windows machine in its matrix, it:
    [offload test suite](https://github.com/llvm/offload-test-suite) and
    [shader analyzers](https://github.com/llvm-beanz/dxil-tools).
 2. Runs the suite four times: DXC and Clang, each on DirectX and Vulkan. Tests
-   run four at a time, which leaves most of the machine idle to keep the timings
-   steady.
+   run one at a time to keep the timings steady.
 3. Uploads a `profiles-<machine>` artifact, kept for 90 days.
 
 | File | Contents |

@@ -47,7 +47,8 @@ APIS = ["d3d12", "vk"]
 # Timings: metric -> (label, trace kind, probe name in the summaries).
 # "command" is the whole compiler invocation. Execution uses ExecuteProgram
 # rather than the whole offloader, whose total includes running the shader
-# analyzer.
+# analyzer. Pipeline creation is taken out of it, because DirectX caches compiled
+# pipelines on disk: the same test can be many times slower when it isn't cached.
 TIMINGS = {
     "compile_time": ("Compile time", "compile", "command"),
     "frontend_time": ("Compiler frontend time", "compile", "Frontend"),
@@ -136,17 +137,35 @@ def suite_outcomes(directory, suite):
     return passed, sum(result["code"] in failures for result in results)
 
 
+def pipeline_creation(summary):
+    """Return {test: microseconds} spent creating pipelines, 0 if it creates none."""
+    return {
+        test["name"]: sum(
+            total["duration_us"]
+            for trace in test["traces"]
+            if trace["kind"] == "runtime"
+            for total in trace["totals"]
+            if total["name"] == "CreatePipeline"
+        )
+        for test in summary["tests"]
+    }
+
+
 def suite_values(directory, suite, passed):
     """Return {test: {metric: value}} for the tests that passed.
 
     Others may have stopped partway, which would look like an improvement.
     """
     summary = {suite: read(directory / f"{suite}.profile")}
+    pipelines = pipeline_creation(summary[suite])
     values = defaultdict(dict)
     for metric, (_, kind, probe) in TIMINGS.items():
         for row in measurements(summary, kind, probe):
             if row["test"] in passed and row["duration_us"] is not None:
-                values[row["test"]][metric] = round(row["duration_us"] / 1000, 4)
+                duration = row["duration_us"]
+                if metric == "execute_time":
+                    duration -= pipelines[row["test"]]
+                values[row["test"]][metric] = round(duration / 1000, 4)
     for row in shader_counters(summary):
         # Rows that name a function are already included in the shader's totals.
         if row["test"] in passed and not row["function"] and row["counter"] in COUNTERS:
