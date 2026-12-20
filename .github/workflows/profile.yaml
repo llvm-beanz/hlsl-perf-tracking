@@ -146,6 +146,8 @@ jobs:
       - name: Build DXC
         run: |
           root=$(pwd -W)
+          # SPIRV-Tools always passes /WX on Windows, even with SPIRV_WERROR off.
+          sed -i 's| /W2 /WX)| /W2)|' dxc/external/SPIRV-Tools/CMakeLists.txt
           cmake -G Ninja -S "$root/dxc" -B "$root/build/dxc" \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_ASSERTIONS=OFF \
