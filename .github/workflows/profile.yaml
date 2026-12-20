@@ -152,6 +152,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang-cl \
             -DCMAKE_CXX_COMPILER=clang-cl \
             -DHLSL_DISABLE_SOURCE_GENERATION=ON \
+            -DSPIRV_WERROR=Off \
             -C "$root/dxc/cmake/caches/PredefinedParams.cmake" \
             -C "$root/offloadtest/cmake/caches/sccache.cmake"
           cmake --build build/dxc --target dxc dxv dxcompiler dxildll
