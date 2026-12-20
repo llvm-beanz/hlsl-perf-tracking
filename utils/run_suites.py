@@ -99,12 +99,17 @@ def missing_data(result):
 
 def revision(path):
     def git(*arguments):
-        return subprocess.run(
-            ["git", "-C", str(path), *arguments],
-            check=True,
+        # Git refuses to read a checkout that another account owns, which happens
+        # when a runner changes accounts. actions/checkout only allows it for its
+        # own step, so allow it here too.
+        result = subprocess.run(
+            ["git", "-c", "safe.directory=*", "-C", str(path), *arguments],
             capture_output=True,
             text=True,
-        ).stdout.strip()
+        )
+        if result.returncode:
+            sys.exit(f"::error::Can't read the revision of {path}: {result.stderr.strip()}")
+        return result.stdout.strip()
 
     return {
         "url": git("remote", "get-url", "origin"),
