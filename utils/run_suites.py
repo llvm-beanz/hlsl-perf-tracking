@@ -34,12 +34,42 @@ SUITES = {
     "clang-vk": "clang-vk",
 }
 FAILURES = ("FAIL", "XPASS", "TIMEOUT", "UNRESOLVED")
-REQUESTED = ("LLVM_REPO", "LLVM_REF", "DXC_REPO", "DXC_REF")
+# What each compiler is normally built from, as the workflow's repository and ref
+# inputs. Anything else is an experiment, which only runs that compiler's suites.
+TRACKED = {
+    "llvm": ("llvm/llvm-project", "main"),
+    "dxc": ("microsoft/DirectXShaderCompiler", "main"),
+}
+COMPILER = {"clang": "llvm", "dxc": "dxc"}  # Suite prefix -> source.
 SUMMARIZE = Path(__file__).resolve().with_name("summarize_traces.py")
 
 
 class SuiteError(Exception):
     pass
+
+
+def requested_sources():
+    """Return what the workflow was asked to build, as {"LLVM_REPO": ...}."""
+    keys = [f"{name.upper()}_{part}" for name in TRACKED for part in ("REPO", "REF")]
+    return {key: os.environ.get(key) for key in keys}
+
+
+def experiment(requested):
+    """Return {source: (repository, ref)} for the compilers that aren't the usual ones."""
+    changed = {}
+    for name, usual in TRACKED.items():
+        source = tuple(
+            requested.get(f"{name.upper()}_{part}") or default
+            for part, default in zip(("REPO", "REF"), usual)
+        )
+        if source != usual:
+            changed[name] = source
+    return changed
+
+
+def default_suites(requested):
+    changed = experiment(requested)
+    return [s for s in SUITES if not changed or COMPILER[s.split("-")[0]] in changed]
 
 
 def clear_outputs(suite_dir):
@@ -199,7 +229,7 @@ def main():
     parser.add_argument("--build-dir", type=Path, required=True, help="LLVM build tree")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument(
-        "--suite", action="append", choices=SUITES, help="repeatable (default: all)"
+        "--suite", action="append", choices=SUITES, help="repeatable (default: all, or those an experiment affects)"
     )
     parser.add_argument(
         "-j", "--jobs", type=int, default=1, help="parallel tests (default: 1)"
@@ -218,6 +248,7 @@ def main():
     args.output_dir = args.output_dir.resolve()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
+    requested = requested_sources()
     run = {
         "machine": args.machine,
         "host": platform.node(),
@@ -225,9 +256,8 @@ def main():
         "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         "jobs": args.jobs,
         "filter": args.filter,
-        # What the workflow was asked to build. publish_profiles.py uses this to
-        # keep runs of other branches out of the history.
-        "requested": {key: os.environ.get(key) for key in REQUESTED},
+        # publish_profiles.py uses this to keep experiments out of the history.
+        "requested": requested,
         "sources": {
             name: revision(path)
             for name, path in (source.split("=", 1) for source in args.source)
@@ -236,7 +266,7 @@ def main():
         "devices": devices(args.build_dir),
         "suites": {},
     }
-    for name in args.suite or SUITES:
+    for name in args.suite or default_suites(requested):
         print(f"::group::{name}", flush=True)
         try:
             result = run_suite(name, args)

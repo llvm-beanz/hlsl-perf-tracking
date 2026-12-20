@@ -32,8 +32,18 @@ Runners need Visual Studio with the C++, ATL and Clang components for their
 architecture (everything is built with clang-cl), CMake, Ninja, Python, Git Bash
 and the Vulkan SDK (for `spirv-dis`).
 
-To try a change quickly, start the workflow by hand with a `test-filter` such as
-`WaveOps`.
+### Experiments
+
+To profile a branch before it's merged, start the workflow by hand and set
+`llvm-ref`, `dxc-ref` or both. For a fork, also set `llvm-repo` or `dxc-repo`. A ref
+can also be a tag, a full SHA, or `refs/pull/<number>/merge` for a pull request
+merged into the latest main.
+
+Both compilers are always built, because the suites need parts of each. Only the
+suites of the compilers you changed are run. The results don't count towards the
+trends, and can be selected on the [Compare runs](https://hlsl-perf.dev/compare/) page.
+
+To try a change quickly, add a `test-filter` such as `WaveOps`.
 
 `utils/run_suites.py` does the running and summarizing, and also works on a local
 build configured with `-DOFFLOADTEST_ENABLE_PROFILING=ON` and
@@ -44,8 +54,8 @@ so use `utils/make_launcher.py` to wrap `shader-analyze.py`.
 
 When a profiling run finishes, [Publish profiles](.github/workflows/publish.yaml)
 copies its artifacts to a Cloudflare R2 bucket and updates the small files that the
-website loads. Runs with a `test-filter`, or of other branches or forks, are left
-out of the history. `utils/publish_profiles.py` does the work and describes the
+website loads. Experiments are only available for comparisons. Other runs with a
+`test-filter` aren't published at all. `utils/publish_profiles.py` does the work and describes the
 files.
 
 The bucket has two folders. `raw/` is the permanent record. `data/` can always be

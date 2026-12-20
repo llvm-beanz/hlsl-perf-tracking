@@ -15,10 +15,14 @@ export const h = (tag, attributes, ...children) =>
 export const s = (tag, attributes, ...children) =>
   build(document.createElementNS("http://www.w3.org/2000/svg", tag), attributes, children);
 
-export const select = (label, options, value, onchange, extra) =>
-  h("label", null, label,
-    h("select", { ...extra, onchange: (event) => onchange(event.target.value) },
-      options.map(([id, text]) => h("option", { value: id, selected: id === value }, text))));
+// An option is [value, text], or [heading, [options]] for a group.
+export function select(label, options, value, onchange, extra) {
+  const build = ([id, text]) => Array.isArray(text)
+    ? h("optgroup", { label: id }, text.map(build))
+    : h("option", { value: id, selected: id === value }, text);
+  return h("label", null, label,
+    h("select", { ...extra, onchange: (event) => onchange(event.target.value) }, options.map(build)));
+}
 
 export const suiteColor = (index, suite) => `var(--series-${index.suites.indexOf(suite) + 1})`;
 const SUITE_NAMES = { d3d12: "DirectX", vk: "Vulkan", dxc: "DXC", clang: "Clang" };
@@ -58,6 +62,8 @@ export const formatDay = (ms) =>
 
 export const COMPILER_SOURCE = { dxc: "dxc", clang: "llvm" };
 export const sourceFor = (run, suite) => run.sources[COMPILER_SOURCE[suite.split("-")[0]]];
+// The branch, if this compiler was built from one for an experiment.
+export const branchFor = (run, suite) => run.experiment?.[COMPILER_SOURCE[suite.split("-")[0]]];
 export const shortSha = (source) => source?.sha?.slice(0, 9) ?? "unknown";
 export function commitLink(source) {
   const url = source?.url?.replace(/\.git$/, "");

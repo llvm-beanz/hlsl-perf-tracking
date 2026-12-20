@@ -3,7 +3,7 @@ import { legend } from "./chart.js";
 import { histogram, largestChanges, scatter } from "./distribution.js";
 import { previousRun } from "./overview.js";
 import {
-  changeCell, commitLink, formatTime, formatValue, h, readState, select, shortSha, sourceFor,
+  branchFor, changeCell, commitLink, formatTime, formatValue, h, readState, select, shortSha, sourceFor,
   suiteColor, suiteName, testURL, writeState,
 } from "./ui.js";
 
@@ -29,7 +29,10 @@ export async function compare(element) {
   }
 
   function side(title, key, current) {
-    const runs = index.runs.filter((run) => current.suite in run.suites).reverse();
+    const options = (runs) => runs.filter((run) => current.suite in run.suites).reverse().map((run) =>
+      [run.id, [formatTime(run.ms), branchFor(run, current.suite), shortSha(sourceFor(run, current.suite)),
+        run.filter && `only ${run.filter}`].filter(Boolean).join(" · ")]);
+    const runs = options(index.runs), experiments = options(index.experiments);
     return h("fieldset", null, h("legend", { class: "small" }, title),
       select("Suite", index.suites.map((suite) => [suite, suiteName(suite)]), current.suite, (suite) => {
         // Stay on the same run if it has that suite.
@@ -37,8 +40,17 @@ export async function compare(element) {
         if (run) update({ [key]: `${run.id}/${suite}` });
         else render();
       }, { id: `${key}-suite` }),
-      select("Run", runs.map((run) => [run.id, `${formatTime(run.ms)} · ${shortSha(sourceFor(run, current.suite))}`]),
+      select("Run", experiments.length ? [["Experiments", experiments], ["Main branches", runs]] : runs,
         current.run.id, (run) => update({ [key]: `${run}/${current.suite}` }), { id: `${key}-run` }));
+  }
+
+  // What to compare a run with by default. Machines differ a little, so an
+  // experiment is compared with the last regular run on the same one.
+  function baseline({ run, suite }) {
+    if (!run.experiment) return previousRun(index, run, suite);
+    const regular = index.runs.filter((other) => suite in other.suites);
+    const before = regular.filter((other) => other.ms <= run.ms);
+    return before.filter((other) => other.host === run.host).pop() ?? before.pop() ?? regular[0] ?? run;
   }
 
   const results = h("div");
@@ -55,7 +67,7 @@ export async function compare(element) {
   async function render() {
     const b = parse(state.b) ?? fallback();
     const other = b.suite.startsWith("clang") ? b.suite.replace("clang", "dxc") : b.suite.replace("dxc", "clang");
-    const previous = previousRun(index, b.run, b.suite), first = previous === b.run;
+    const previous = baseline(b), first = previous === b.run;
     // A first run has nothing before it, so compare it with the other compiler.
     const a = parse(state.a) ?? { run: previous, suite: first && other in b.run.suites ? other : b.suite };
     const stale = [state.a, state.b].some((text) => text && !parse(text));
@@ -64,7 +76,7 @@ export async function compare(element) {
 
     const earlier = (days) => index.runs.filter((run) => b.suite in run.suites && run.ms <= b.run.ms - days * DAY).pop();
     const shortcuts = [
-      ["Previous run", first ? null : previous, b.suite],
+      [b.run.experiment ? "Main branch" : "Previous run", first ? null : previous, b.suite],
       ["7 days earlier", earlier(7), b.suite],
       ["30 days earlier", earlier(30), b.suite],
       [`${suiteName(other)}, same run`, other in b.run.suites ? b.run : null, other],
@@ -119,7 +131,7 @@ export async function compare(element) {
     if (!metrics.includes(state.metric)) state.metric = metrics[0];
     const same = a.suite === b.suite;
     const names = [a, b].map(({ run, suite }, i) =>
-      same ? `${i ? "Compared" : "Baseline"} ${shortSha(sourceFor(run, suite))}` : suiteName(suite));
+      same ? `${i ? "Compared" : "Baseline"} ${branchFor(run, suite) ?? shortSha(sourceFor(run, suite))}` : suiteName(suite));
     // The baseline is gray, since both sides can be the same suite.
     const colors = ["var(--ink-2)", suiteColor(index, b.suite)];
 
@@ -184,7 +196,8 @@ export async function compare(element) {
       fill();
     };
     const metricPicker = select("Metric", metrics.map((metric) => [metric, index.metrics[metric].label]), state.metric, (metric) => filter({ metric }));
-    const describe = ({ run, suite }) => [suiteName(suite), " ", commitLink(sourceFor(run, suite))];
+    const describe = ({ run, suite }) => [suiteName(suite), " ", commitLink(sourceFor(run, suite)),
+      branchFor(run, suite) ? ` (${branchFor(run, suite)})` : ""];
     results.replaceChildren(
       h("section", { class: "panel" },
         h("div", { class: "head" },

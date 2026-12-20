@@ -34,7 +34,11 @@ export function loadIndex() {
     // Series follow publishing order, so remember it before sorting by date.
     data.runs.forEach((run, position) => Object.assign(run, { position, ms: Date.parse(run.time) }));
     data.runs.sort((a, b) => a.ms - b.ms);
-    data.byId = new Map(data.runs.map((run) => [run.id, run]));
+    // Runs of other branches. Only the comparison page should use these.
+    data.experiments ??= [];
+    for (const run of data.experiments) run.ms = Date.parse(run.time);
+    data.experiments.sort((a, b) => a.ms - b.ms);
+    data.byId = new Map([...data.runs, ...data.experiments].map((run) => [run.id, run]));
     return data;
   });
   return index;

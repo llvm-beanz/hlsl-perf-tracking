@@ -128,6 +128,25 @@ def sample_runs(root, count):
         (directory / "run.json").write_text(json.dumps(run))
 
 
+def sample_experiment(baseline, directory):
+    """Make a run of another Clang branch that compiles 15% faster."""
+    shutil.copytree(baseline, directory)
+    for path in directory.glob("dxc-*"):
+        path.unlink()
+    for path in directory.glob("*.profile"):
+        profile = json.loads(path.read_text())
+        for test in profile["tests"]:
+            for total in test["traces"][0]["totals"]:
+                total["duration_us"] = round(total["duration_us"] * 0.85)
+        path.write_text(json.dumps(profile))
+    run = json.loads((directory / "run.json").read_text())
+    started = datetime.fromisoformat(run["started"]) + timedelta(hours=1)
+    run["started"] = started.isoformat()
+    run["sources"]["llvm"]["sha"] = "e" * 40
+    run["requested"] = {"LLVM_REPO": "someone/llvm-project", "LLVM_REF": "faster-sema"}
+    (directory / "run.json").write_text(json.dumps(run))
+
+
 class Handler(SimpleHTTPRequestHandler):
     """Serve files the way R2 does: gzipped, and readable from another origin."""
 
@@ -157,6 +176,8 @@ def main():
     shutil.rmtree(data, ignore_errors=True)
     with tempfile.TemporaryDirectory() as temporary:
         sample_runs(Path(temporary), args.runs)
+        latest = Path(temporary) / f"run-{args.runs - 1}"
+        sample_experiment(latest, Path(temporary) / "experiment")
         add_runs(sorted(Path(temporary).iterdir()), data)
     if args.serve:
         handler = partial(Handler, directory=str(args.directory))

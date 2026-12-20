@@ -20,6 +20,10 @@ All files are gzipped under their plain names, and must be served with
 
 Series are arrays that line up with the "runs" array in index.json, which is in
 publishing order rather than date order. A short array means the rest is missing.
+
+Runs of other branches are experiments. They only have an entry in the "experiments"
+array in index.json and their files in runs/, so they can be compared with other runs
+without affecting anything else.
 """
 
 import argparse
@@ -34,6 +38,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "notebooks"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from run_suites import TRACKED, experiment  # noqa: E402
 from trace_comparison import measurements, shader_counters  # noqa: E402
 
 # Increase this, and the number in site/assets/js/data.js, when changing the
@@ -68,14 +74,6 @@ COUNTERS = {
 METRICS = {
     **{key: {"label": label, "unit": "ms"} for key, (label, _, _) in TIMINGS.items()},
     **{key: {"label": label, "unit": ""} for key, label in COUNTERS.items()},
-}
-
-# Only these refs belong in the history. Manual runs can profile other branches.
-TRACKED = {
-    "LLVM_REPO": "llvm/llvm-project",
-    "LLVM_REF": "main",
-    "DXC_REPO": "microsoft/DirectXShaderCompiler",
-    "DXC_REF": "main",
 }
 
 
@@ -114,15 +112,17 @@ def test_path(dataset, test):
     return dataset / "tests" / f"{test}.json"
 
 
-def skip_reason(run):
-    """Explain why a run must stay out of the history, if it must."""
-    if run.get("filter"):
-        return f"it only ran tests matching {run['filter']!r}"
-    requested = run.get("requested") or {}
-    for key, expected in TRACKED.items():
-        if requested.get(key) not in (None, expected):
-            return f"{key} was {requested[key]!r}"
-    return None
+def branch_name(source, repository, ref):
+    """Shorten a repository and ref for display, such as "someone:branch"."""
+    pull = re.fullmatch(r"refs/pull/(\d+)/(?:head|merge)", ref)
+    if pull:
+        ref = f"PR #{pull[1]}"
+    elif re.fullmatch(r"[0-9a-f]{40}", ref):
+        ref = ref[:9]
+    else:
+        ref = re.sub(r"^refs/(heads|tags)/", "", ref)
+    usual = TRACKED[source][0]
+    return ref if repository == usual else f"{repository.split('/')[0]}:{ref}"
 
 
 def suite_outcomes(directory, suite):
@@ -189,9 +189,8 @@ def add_runs(directories, data, raw=None):
         name = started.strftime("%Y%m%dT%H%M%SZ")
         if run.get("github_run_id"):
             name += f"-{run['github_run_id']}"
-        reason = skip_reason(run)
-        if reason:
-            print(f"::notice::Skipped {name} because {reason}")
+        if run.get("filter") and not experiment(run.get("requested") or {}):
+            print(f"::notice::Skipped {name}: it only ran tests matching {run['filter']!r}")
             continue
         dataset = safe(run["machine"])
         if raw:
@@ -201,13 +200,13 @@ def add_runs(directories, data, raw=None):
     for dataset, runs in datasets.items():
         root = data / dataset
         index = read(root / "index.json", {"runs": []})
+        experiments = {run["id"]: run for run in index.get("experiments", [])}
         positions = {run["id"]: i for i, run in enumerate(index["runs"])}
         updates = defaultdict(dict)  # test -> {(suite, metric, position): value}
         touched = set()
         for started, name, run, directory in sorted(runs, key=lambda entry: entry[:2]):
-            position = positions.setdefault(name, len(index["runs"]))
-            touched.add(position)
-            suites = {}
+            changed = experiment(run.get("requested") or {})
+            suites, measured = {}, {}
             for suite in SUITES:
                 if not (directory / f"{suite}.profile").exists():
                     continue
@@ -232,9 +231,7 @@ def add_runs(directories, data, raw=None):
                         },
                     },
                 )
-                for test, values in tests.items():
-                    for metric, value in values.items():
-                        updates[test][suite, metric, position] = value
+                measured[suite] = tests
             record = {
                 "id": name,
                 "time": started.isoformat(),
@@ -243,6 +240,21 @@ def add_runs(directories, data, raw=None):
                 "sources": run.get("sources", {}),
                 "suites": suites,
             }
+            if changed:
+                record["experiment"] = {
+                    source: branch_name(source, *ref) for source, ref in changed.items()
+                }
+                if run.get("filter"):
+                    record["filter"] = run["filter"]
+                experiments[name] = record
+                print(f"Added experiment {name} to {dataset}: {', '.join(suites) or 'no suites'}")
+                continue
+            position = positions.setdefault(name, len(index["runs"]))
+            touched.add(position)
+            for suite, tests in measured.items():
+                for test, values in tests.items():
+                    for metric, value in values.items():
+                        updates[test][suite, metric, position] = value
             if position == len(index["runs"]):
                 index["runs"].append(record)
             else:
@@ -270,7 +282,13 @@ def add_runs(directories, data, raw=None):
         # Last, because the site treats everything listed here as available.
         write(
             root / "index.json",
-            {"schema": SCHEMA, "suites": SUITES, "metrics": METRICS, "runs": index["runs"]},
+            {
+                "schema": SCHEMA,
+                "suites": SUITES,
+                "metrics": METRICS,
+                "runs": index["runs"],
+                "experiments": sorted(experiments.values(), key=lambda run: run["id"]),
+            },
         )
     return sum(len(runs) for runs in datasets.values())
 
