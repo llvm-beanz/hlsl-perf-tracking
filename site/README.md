@@ -49,7 +49,7 @@ Put these on a line of their own in any page:
 | `{{< summary-table days="7" >}}` | Recent change in every metric |
 | `{{< latest-run >}}` | Commits and test results of the latest run |
 | `{{< compare >}}` | Two runs, with charts and a table of every test |
-| `{{< test-history >}}` | One test over time |
+| `{{< test-history >}}` | One test over time, and a comparison of any two runs of it |
 
 Metrics: `compile_time`, `frontend_time`, `backend_time`, `execute_time`,
 `pipeline_time`, `instruction_count`, `basic_block_count`, `alu_count`,

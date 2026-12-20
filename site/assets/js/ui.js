@@ -73,7 +73,7 @@ export function commitLink(source) {
 }
 
 export const compareURL = (a, b, extra) => `${site.compare}?${new URLSearchParams({ a, b, ...extra })}`;
-export const testURL = (name, metric) => `${site.test}?${new URLSearchParams({ name, metric })}`;
+export const testURL = (name, metric, extra) => `${site.test}?${new URLSearchParams({ name, metric, ...extra })}`;
 
 // Keep a widget's state in the address, so that it can be shared.
 export function readState() {

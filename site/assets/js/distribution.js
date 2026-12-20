@@ -72,7 +72,7 @@ function axes(svg, width, x, y, { xTicks, yTicks, xTitle, yTitle }) {
 
 // Baseline time across, compared time up. Both axes cover the same range, so tests
 // above the dashed line take longer than they did in the baseline.
-export function scatter(rows, { names, metric, unit, log, threshold }) {
+export function scatter(rows, { names, metric, unit, log, threshold, pair }) {
   const scale = makeScale(rows.flatMap((row) => [row.from, row.to]), log);
   const color = (row) => Math.abs(row.change) <= threshold ? "var(--ink-2)" : row.change > 0 ? "var(--worse)" : "var(--better)";
   const suffix = unit ? ` (${unit})` : "";
@@ -118,7 +118,7 @@ export function scatter(rows, { names, metric, unit, log, threshold }) {
     svg.addEventListener("click", (event) => {
       const p = nearest(event);
       // On a touch screen the first tap shows the test, and a second opens it.
-      if (p && (pointer === "mouse" || armed === p)) location.href = testURL(p.row.test, metric);
+      if (p && (pointer === "mouse" || armed === p)) location.href = testURL(p.row.test, metric, pair);
       armed = p;
       show(p);
     });
@@ -174,7 +174,7 @@ export function histogram(rows, { names, colors, unit, log }) {
 }
 
 // The biggest differences in absolute terms. Percentages exaggerate tiny timings.
-export function largestChanges(rows, { metric, unit, count = 15 }) {
+export function largestChanges(rows, { metric, unit, pair, count = 15 }) {
   const largest = rows
     .map((row) => ({ ...row, delta: row.to - row.from }))
     .filter((row) => row.delta)
@@ -190,7 +190,7 @@ export function largestChanges(rows, { metric, unit, count = 15 }) {
     const size = (Math.abs(row.delta) / most) * room, up = row.delta > 0;
     const start = up ? (better ? 50 : 0) : room - size;
     return [
-      h("a", { href: testURL(row.test, metric) }, row.test),
+      h("a", { href: testURL(row.test, metric, pair) }, row.test),
       h("span", { class: "delta" }, h("span", {
         class: up ? "up" : "down", style: `left:${start}%;width:${size}%`,
       })),
