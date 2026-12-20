@@ -56,9 +56,10 @@ jobs:
             gpu: ''
     runs-on: ${{ matrix.machine.labels }}
     timeout-minutes: 360
-    concurrency:
-      group: profile-${{ matrix.machine.name }}
-      cancel-in-progress: false
+    # Temporarilly allow more than one runner at the same time
+    #concurrency:
+    #  group: profile-${{ matrix.machine.name }}
+    #  cancel-in-progress: false
     steps:
       # Runs before the checkouts because it also turns off CRLF conversion.
       - name: Set up Visual Studio
