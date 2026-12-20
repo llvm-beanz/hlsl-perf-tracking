@@ -7,7 +7,8 @@ directory:
 
   <suite>.profile       output of summarize_traces.py
   <suite>.lit.json      lit's own results, since profiles don't record outcomes
-  run.json              source revisions, device list and per-suite status
+  run.json              source revisions, the C++ compilers that built them, device
+                        list and per-suite status
 
 Test failures are reported but don't fail the run, because the remaining tests
 still produce useful profiles. A suite that yields no profile does fail it.
@@ -17,6 +18,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -111,6 +113,34 @@ def revision(path):
     }
 
 
+def cxx_compiler(build_dir):
+    """Return the C++ compiler that CMake used for a build, since it affects timings."""
+    found = sorted(
+        build_dir.glob("CMakeFiles/*/CMakeCXXCompiler.cmake"),
+        key=lambda path: path.stat().st_mtime,
+    )
+    if not found:
+        return None
+    text = found[-1].read_text(encoding="utf-8", errors="replace")
+    settings = dict(re.findall(r'^set\(CMAKE_CXX_(\w+) "([^"]*)"\)', text, re.M))
+    return {
+        "name": Path(settings.get("COMPILER", "")).stem,
+        "id": settings.get("COMPILER_ID"),
+        "version": settings.get("COMPILER_VERSION"),
+    }
+
+
+def cxx_compilers(build_dir):
+    compilers = {"llvm": cxx_compiler(build_dir)}
+    cache = build_dir / "CMakeCache.txt"
+    if cache.is_file():
+        text = cache.read_text(encoding="utf-8", errors="replace")
+        dxc = re.search(r"^DXC_DIR:\w+=(.+)$", text, re.M)
+        if dxc:  # The bin directory of a DXC build.
+            compilers["dxc"] = cxx_compiler(Path(dxc[1].strip()).parent)
+    return compilers
+
+
 def devices(build_dir):
     try:
         result = subprocess.run(
@@ -197,6 +227,7 @@ def main():
             name: revision(path)
             for name, path in (source.split("=", 1) for source in args.source)
         },
+        "cxx_compilers": cxx_compilers(args.build_dir),
         "devices": devices(args.build_dir),
         "suites": {},
     }
