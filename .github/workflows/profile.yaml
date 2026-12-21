@@ -36,7 +36,7 @@ env:
   DXC_REF: ${{ inputs.dxc-ref || 'main' }}
   # TODO: switch to llvm/offload-test-suite main once the profiling hooks land.
   OFFLOADTEST_REPO: llvm-beanz/offload-test-suite
-  OFFLOADTEST_REF: cbieneman/profiling
+  OFFLOADTEST_REF: cbieneman/profiling-2
 
 defaults:
   run:
