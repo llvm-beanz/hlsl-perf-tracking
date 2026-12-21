@@ -19,6 +19,12 @@ on:
       dxc-ref:
         description: DXC branch, tag or full SHA
         default: main
+      tests:
+        description: Directory of the test suite to run, or "all" for every test
+        default: Profiling
+      repeats:
+        description: Times to run each suite. Timings are the medians.
+        default: '5'
       test-filter:
         description: Only run tests matching this regex (for trying out changes)
         default: ''
@@ -34,6 +40,8 @@ env:
   LLVM_REF: ${{ inputs.llvm-ref || 'main' }}
   DXC_REPO: ${{ inputs.dxc-repo || 'microsoft/DirectXShaderCompiler' }}
   DXC_REF: ${{ inputs.dxc-ref || 'main' }}
+  TESTS: ${{ inputs.tests || 'Profiling' }}
+  REPEATS: ${{ inputs.repeats || '5' }}
   # TODO: switch to llvm/offload-test-suite main once the profiling hooks land.
   OFFLOADTEST_REPO: llvm-beanz/offload-test-suite
   OFFLOADTEST_REF: cbieneman/profiling-2
@@ -195,6 +203,8 @@ jobs:
             --build-dir build/llvm \
             --output-dir profiles \
             --machine "$MACHINE" \
+            --tests "$TESTS" \
+            --repeat "$REPEATS" \
             --filter "$TEST_FILTER" \
             --source llvm=llvm --source dxc=dxc \
             --source offload-test-suite=offloadtest --source dxil-tools=dxil-tools

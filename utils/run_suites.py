@@ -5,10 +5,17 @@ Expects an LLVM build tree configured with OFFLOADTEST_ENABLE_PROFILING=ON and
 OFFLOADTEST_SHADER_ANALYZER. For each requested suite this writes to the output
 directory:
 
-  <suite>.profile       output of summarize_traces.py
-  <suite>.lit.json      lit's own results, since profiles don't record outcomes
+  <suite>.profile       output of summarize_traces.py for every repetition, with
+                        each trace marked by the repetition it came from
+  <suite>.lit.json      lit's own results, since profiles don't record outcomes.
+                        A test only counts as passing if it passed every time.
   run.json              source revisions, the C++ compilers that built them, device
                         list and per-suite status
+
+By default only the tests in test/Profiling run, since that corpus was written to
+be measured, and each runs several times so that timings can use the median. The
+suites take turns, so that the machine slowing down partway through affects each
+of them equally.
 
 Test failures are reported but don't fail the run, because the remaining tests
 still produce useful profiles. A suite that yields no profile does fail it.
@@ -22,6 +29,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +49,10 @@ TRACKED = {
     "dxc": ("microsoft/DirectXShaderCompiler", "main"),
 }
 COMPILER = {"clang": "llvm", "dxc": "dxc"}  # Suite prefix -> source.
+# Directory of the suite's tests to run by default. ALL_TESTS runs everything.
+DEFAULT_TESTS = "Profiling"
+ALL_TESTS = "all"
+DEFAULT_REPEATS = 5
 SUMMARIZE = Path(__file__).resolve().with_name("summarize_traces.py")
 
 
@@ -79,15 +91,20 @@ def clear_outputs(suite_dir):
             shutil.rmtree(path)
 
 
-def run_suite(name, args):
-    suite = SUITES[name]
-    suite_dir = args.build_dir / "tools" / "OffloadTest" / "test" / suite
+def suite_directory(name, args):
+    suite_dir = args.build_dir / "tools" / "OffloadTest" / "test" / SUITES[name]
     if not (suite_dir / "lit.site.cfg.py").is_file():
-        raise SuiteError(f"{suite} is not configured in this build")
+        raise SuiteError(f"{SUITES[name]} is not configured in this build")
+    return suite_dir
+
+
+def run_once(name, args, repeat, work):
+    """Run a suite once. Returns lit's results and the summarized profile."""
+    suite_dir = suite_directory(name, args)
     clear_outputs(suite_dir)
 
-    results = args.output_dir / f"{name}.lit.json"
-    profile = args.output_dir / f"{name}.profile"
+    results = work / f"{name}.{repeat}.lit.json"
+    profile = work / f"{name}.{repeat}.profile"
     command = [
         sys.executable,
         str(args.build_dir / "bin" / "llvm-lit.py"),
@@ -99,26 +116,84 @@ def run_suite(name, args):
         command[1] = str(args.build_dir / "bin" / "llvm-lit")
     if args.filter:
         command.append(f"--filter={args.filter}")
-    status = subprocess.run([*command, str(suite_dir)]).returncode
-    # lit exits with 1 for test failures and 2 when it couldn't run the suite.
+    # lit maps a directory of the build tree to the same one in the sources, even
+    # though the build tree doesn't have it until the tests have run.
+    tests = suite_dir if args.tests == ALL_TESTS else suite_dir / args.tests
+    status = subprocess.run([*command, str(tests)]).returncode
+    # lit exits with 1 for test failures and 2 when it couldn't run the suite,
+    # which includes finding no tests.
     if status not in (0, 1) or not results.is_file():
-        raise SuiteError(f"lit could not run the suite (exit code {status})")
-
-    with results.open(encoding="utf-8") as stream:
-        tests = json.load(stream)["tests"]
+        raise SuiteError(
+            f"lit could not run the tests in {args.tests} (exit code {status})"
+        )
     summarize = [sys.executable, str(SUMMARIZE), str(suite_dir), "-o", str(profile)]
     if subprocess.run(summarize).returncode:
         raise SuiteError("summarize_traces.py failed")
+    with results.open(encoding="utf-8") as stream:
+        lit = json.load(stream)
     with profile.open(encoding="utf-8") as stream:
-        profiled = json.load(stream)["tests"]
-    kinds = Counter(t["kind"] for test in profiled for t in test["traces"])
+        return lit, json.load(stream)
+
+
+def merge_lit(passes):
+    """Combine lit's results, so that a test only passes if it always passed."""
+    tests = {}
+    for lit in passes:
+        for test in lit["tests"]:
+            tests.setdefault(test["name"], []).append(test)
+    merged = []
+    for name, entries in tests.items():
+        codes = [entry["code"] for entry in entries]
+        # Keep a failure's output, since that's what someone will want to read.
+        entry = next((e for e in entries if e["code"] in FAILURES), entries[0])
+        if len(entries) < len(passes) and entry["code"] not in FAILURES:
+            entry = {**entry, "code": "UNRESOLVED"}  # It didn't run every time.
+        merged.append({**entry, "repeat_codes": codes})
+    return {**passes[0], "tests": merged}
+
+
+def merge_profiles(profiles):
+    """Combine profiles, marking each trace with the repetition it came from.
+
+    Shader statistics describe the compiler's output, which is the same each
+    time, so they come from a single repetition.
+    """
+    tests = {}
+    for repeat, profile in enumerate(profiles):
+        for test in profile["tests"]:
+            entry = tests.setdefault(
+                test["name"], {"name": test["name"], "traces": [], "shader_stats": []}
+            )
+            entry["traces"] += [{**trace, "repeat": repeat} for trace in test["traces"]]
+            if not entry["shader_stats"]:
+                entry["shader_stats"] = test["shader_stats"]
+    return {
+        "probes": profiles[0]["probes"],
+        "repeats": len(profiles),
+        "tests": [tests[name] for name in sorted(tests)],
+    }
+
+
+def finish_suite(name, args, passes):
+    """Write a suite's combined results and return its status for run.json."""
+    lit = merge_lit([lit for lit, _ in passes])
+    profile = merge_profiles([profile for _, profile in passes])
+    write_run(args.output_dir / f"{name}.lit.json", lit)
+    write_run(args.output_dir / f"{name}.profile", profile)
+    tests = lit["tests"]
+    kinds = Counter(t["kind"] for test in profile["tests"] for t in test["traces"])
     return {
         "lit": dict(sorted(Counter(test["code"] for test in tests).items())),
         "failed_tests": sorted(t["name"] for t in tests if t["code"] in FAILURES),
-        "profiled_tests": len(profiled),
+        # Tests that passed some of the time are failures too, but worth knowing.
+        "flaky_tests": sorted(
+            t["name"] for t in tests if len(set(t["repeat_codes"])) > 1
+        ),
+        "repeats": len(passes),
+        "profiled_tests": len(profile["tests"]),
         "compile_traces": kinds["compile"],
         "runtime_traces": kinds["runtime"],
-        "shader_stats": sum(len(test["shader_stats"]) for test in profiled),
+        "shader_stats": sum(len(test["shader_stats"]) for test in profile["tests"]),
     }
 
 
@@ -195,6 +270,8 @@ def report(run):
     lines = [
         f"### {run['machine']}",
         "",
+        f"Tests in `{run['tests']}`, each run {run['repeats']} times.",
+        "",
         "| Suite | Passed | Failed | Profiled tests | Compile | Runtime | Shader stats |",
         "|---|--:|--:|--:|--:|--:|--:|",
     ]
@@ -210,6 +287,9 @@ def report(run):
             f"| {result['profiled_tests']} | {result['compile_traces']} "
             f"| {result['runtime_traces']} | {result['shader_stats']} |"
         )
+        flaky = result.get("flaky_tests", [])
+        if flaky:
+            print(f"::warning title={name}::{len(flaky)} tests passed only some of the time")
         if failed:
             print(f"::warning title={name}::{len(failed)} tests failed")
             details += ["", f"<details><summary>{name} failures</summary>", ""]
@@ -234,6 +314,18 @@ def main():
     parser.add_argument(
         "-j", "--jobs", type=int, default=1, help="parallel tests (default: 1)"
     )
+    parser.add_argument(
+        "--tests",
+        default=DEFAULT_TESTS,
+        help=f"directory of the test suite to run, or {ALL_TESTS!r} for every test "
+        f"(default: {DEFAULT_TESTS})",
+    )
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=DEFAULT_REPEATS,
+        help=f"times to run each suite (default: {DEFAULT_REPEATS})",
+    )
     parser.add_argument("--filter", help="only run tests matching this regex")
     parser.add_argument("--machine", default=platform.node())
     parser.add_argument(
@@ -244,6 +336,11 @@ def main():
         help="checkout whose revision to record (repeatable)",
     )
     args = parser.parse_args()
+    args.tests = args.tests.strip().strip("/\\") or DEFAULT_TESTS
+    if any(part in (".", "..") for part in re.split(r"[/\\]", args.tests)):
+        parser.error("--tests must be a directory inside the test suite")
+    if args.repeat < 1:
+        parser.error("--repeat must be at least 1")
     args.build_dir = args.build_dir.resolve()
     args.output_dir = args.output_dir.resolve()
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -255,6 +352,10 @@ def main():
         "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "github_run_id": os.environ.get("GITHUB_RUN_ID"),
         "jobs": args.jobs,
+        "tests": args.tests,
+        # publish_profiles.py leaves out other selections, like filtered runs.
+        "default_tests": args.tests == DEFAULT_TESTS,
+        "repeats": args.repeat,
         "filter": args.filter,
         # publish_profiles.py uses this to keep experiments out of the history.
         "requested": requested,
@@ -266,18 +367,33 @@ def main():
         "devices": devices(args.build_dir),
         "suites": {},
     }
-    for name in args.suite or default_suites(requested):
-        print(f"::group::{name}", flush=True)
+    suites = args.suite or default_suites(requested)
+    write_run(args.output_dir / "run.json", run)  # In case the job is stopped.
+    passes = {name: [] for name in suites}
+    errors = {}
+    with tempfile.TemporaryDirectory() as work:
+        for repeat in range(args.repeat):
+            for name in suites:
+                if name in errors:
+                    continue
+                print(f"::group::{name} ({repeat + 1} of {args.repeat})", flush=True)
+                try:
+                    passes[name].append(run_once(name, args, repeat, Path(work)))
+                except (SuiteError, OSError, ValueError) as error:
+                    errors[name] = str(error)
+                print("::endgroup::", flush=True)
+    for name in suites:
         try:
-            result = run_suite(name, args)
+            if name in errors:
+                raise SuiteError(errors[name])
+            result = finish_suite(name, args, passes[name])
             missing = missing_data(result)
             if missing and not args.filter:
                 result["error"] = "no " + " or ".join(missing)
-        except (SuiteError, OSError, ValueError) as error:
+        except (SuiteError, OSError, ValueError, KeyError) as error:
             result = {"error": str(error)}
-        print("::endgroup::", flush=True)
         run["suites"][name] = result
-        write_run(args.output_dir / "run.json", run)
+    write_run(args.output_dir / "run.json", run)
     report(run)
     return any("error" in result for result in run["suites"].values())
 

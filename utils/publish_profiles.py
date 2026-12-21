@@ -21,6 +21,9 @@ All files are gzipped under their plain names, and must be served with
 Series are arrays that line up with the "runs" array in index.json, which is in
 publishing order rather than date order. A short array means the rest is missing.
 
+When a suite ran each test more than once, every value is the median over the
+repetitions.
+
 Runs of other branches are experiments. They only have an entry in the "experiments"
 array in index.json and their files in runs/, so they can be compared with other runs
 without affecting anything else.
@@ -34,13 +37,14 @@ import re
 import shutil
 import sys
 from collections import defaultdict
+from statistics import median
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "notebooks"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_suites import TRACKED, experiment  # noqa: E402
-from trace_comparison import measurements, shader_counters  # noqa: E402
+from trace_comparison import measurements, repetitions, shader_counters  # noqa: E402
 
 # Increase this, and the number in site/assets/js/data.js, when changing the
 # format in a way the current site can't read. Adding a metric isn't such a change.
@@ -138,15 +142,22 @@ def suite_outcomes(directory, suite):
 
 
 def pipeline_creation(summary):
-    """Return {test: microseconds} spent creating pipelines, 0 if it creates none."""
+    """Return {test: {repetition: microseconds}} spent creating pipelines.
+
+    A repetition that creates no pipelines spent 0.
+    """
     return {
-        test["name"]: sum(
-            total["duration_us"]
-            for trace in test["traces"]
-            if trace["kind"] == "runtime"
-            for total in trace["totals"]
-            if total["name"] == "CreatePipeline"
-        )
+        test["name"]: {
+            repeat: sum(
+                total["duration_us"]
+                for trace in traces
+                for total in trace["totals"]
+                if total["name"] == "CreatePipeline"
+            )
+            for repeat, traces in repetitions(
+                trace for trace in test["traces"] if trace["kind"] == "runtime"
+            ).items()
+        }
         for test in summary["tests"]
     }
 
@@ -164,7 +175,13 @@ def suite_values(directory, suite, passed):
             if row["test"] in passed and row["duration_us"] is not None:
                 duration = row["duration_us"]
                 if metric == "execute_time":
-                    duration -= pipelines[row["test"]]
+                    # Each repetition separately, since caching makes pipeline
+                    # creation much slower the first time.
+                    created = pipelines[row["test"]]
+                    duration = median(
+                        value - created.get(repeat, 0)
+                        for repeat, value in row["samples_us"].items()
+                    )
                 values[row["test"]][metric] = round(duration / 1000, 4)
     for row in shader_counters(summary):
         # Rows that name a function are already included in the shader's totals.
@@ -189,9 +206,14 @@ def add_runs(directories, data, raw=None):
         name = started.strftime("%Y%m%dT%H%M%SZ")
         if run.get("github_run_id"):
             name += f"-{run['github_run_id']}"
-        if run.get("filter") and not experiment(run.get("requested") or {}):
-            print(f"::notice::Skipped {name}: it only ran tests matching {run['filter']!r}")
-            continue
+        if not experiment(run.get("requested") or {}):
+            if run.get("filter"):
+                print(f"::notice::Skipped {name}: it only ran tests matching {run['filter']!r}")
+                continue
+            # Older runs don't say, and ran the whole suite once.
+            if run.get("default_tests") is False:
+                print(f"::notice::Skipped {name}: it ran the tests in {run['tests']!r}")
+                continue
         dataset = safe(run["machine"])
         if raw:
             keep_raw(directory, raw / dataset / name)
@@ -238,6 +260,8 @@ def add_runs(directories, data, raw=None):
                 "host": run.get("host"),
                 "github_run_id": run.get("github_run_id"),
                 "sources": run.get("sources", {}),
+                "tests": run.get("tests", "all"),
+                "repeats": run.get("repeats", 1),
                 "suites": suites,
             }
             if changed:

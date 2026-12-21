@@ -36,8 +36,23 @@ def load_summaries(paths):
     return summaries
 
 
+def repetitions(traces):
+    """Group traces by the repetition of the suite they came from, in order.
+
+    Summaries from before repetitions were recorded count as one repetition.
+    """
+    groups = defaultdict(list)
+    for trace in traces:
+        groups[trace.get("repeat", 0)].append(trace)
+    return dict(sorted(groups.items()))
+
+
 def measurements(summaries, kind="compile", probe="command", aggregation="total"):
-    """Measure one total per invocation; missing probes invalidate a test's metric."""
+    """Measure one total per invocation; missing probes invalidate a test's metric.
+
+    When the suite ran more than once, the totals of each repetition are found
+    separately and the median is used. `samples_us` has every repetition's value.
+    """
     if kind not in COMMAND_PROBES:
         raise ValueError("kind must be 'compile' or 'runtime'")
     if aggregation not in ("total", "mean"):
@@ -48,34 +63,45 @@ def measurements(summaries, kind="compile", probe="command", aggregation="total"
     rows = []
     for run, summary in summaries.items():
         for test in summary["tests"]:
-            traces = [trace for trace in test["traces"] if trace["kind"] == kind]
-            if not traces:
+            groups = repetitions(
+                trace for trace in test["traces"] if trace["kind"] == kind
+            )
+            if not groups:
                 continue
-            matches = []
-            for trace in traces:
-                found = [
-                    total for total in trace["totals"]
-                    if canonical_probe(total["name"], kind) == name
-                ]
-                if len(found) > 1:
-                    raise ValueError(
-                        f"{run}: {test['name']}: {trace['path']}: "
-                        f"ambiguous probe {probe!r}"
-                    )
-                matches.extend(found)
-            duration = None
-            if len(matches) == len(traces):
-                duration = sum(total["duration_us"] for total in matches)
-                if aggregation == "mean":
-                    duration /= len(traces)
+            samples, matched = {}, {}
+            for repeat, traces in groups.items():
+                matches = []
+                for trace in traces:
+                    found = [
+                        total for total in trace["totals"]
+                        if canonical_probe(total["name"], kind) == name
+                    ]
+                    if len(found) > 1:
+                        raise ValueError(
+                            f"{run}: {test['name']}: {trace['path']}: "
+                            f"ambiguous probe {probe!r}"
+                        )
+                    matches.extend(found)
+                matched[repeat] = matches
+                if len(matches) == len(traces):
+                    duration = sum(total["duration_us"] for total in matches)
+                    if aggregation == "mean":
+                        duration /= len(traces)
+                    samples[repeat] = duration
+            # Invocations are per repetition, so that runs with different numbers
+            # of repetitions can still be compared.
+            first = next(iter(groups))
+            complete = len(samples) == len(groups)
             rows.append(
                 {
                     "run": run,
                     "test": test["name"],
-                    "duration_us": duration,
-                    "invocations": len(traces),
-                    "matched_invocations": len(matches),
-                    "count": sum(total["count"] for total in matches),
+                    "duration_us": median(samples.values()) if complete else None,
+                    "samples_us": samples,
+                    "repeats": len(groups),
+                    "invocations": len(groups[first]),
+                    "matched_invocations": len(matched[first]),
+                    "count": sum(total["count"] for total in matched[first]),
                 }
             )
     return rows
@@ -284,9 +310,9 @@ def trace_commands(summaries, test_name, kind):
         for test in summary["tests"]:
             if test["name"] != test_name:
                 continue
-            for trace in test["traces"]:
-                if trace["kind"] != kind:
-                    continue
+            # Every repetition runs the same commands, so show the first.
+            groups = repetitions(t for t in test["traces"] if t["kind"] == kind)
+            for trace in next(iter(groups.values()), []):
                 command = trace.get("command", {})
                 rows.append({
                     "run": run,
@@ -300,7 +326,10 @@ def trace_commands(summaries, test_name, kind):
 
 
 def probe_details(summaries, test_name, kind, separate_commands=False):
-    """Aggregate full probe paths, optionally keeping command outputs separate."""
+    """Aggregate full probe paths, optionally keeping command outputs separate.
+
+    Durations and counts are means over the suite's repetitions.
+    """
     rows = []
     for run, summary in summaries.items():
         nodes = {}
@@ -317,8 +346,8 @@ def probe_details(summaries, test_name, kind, separate_commands=False):
                     "count": 0,
                 },
             )
-            row["duration_us"] += node["duration_us"]
-            row["count"] += node["count"]
+            row["duration_us"] += node["duration_us"] / repeats
+            row["count"] += node["count"] / repeats
 
         def visit(children, parents=()):
             for node in children:
@@ -329,9 +358,9 @@ def probe_details(summaries, test_name, kind, separate_commands=False):
         for test in summary["tests"]:
             if test["name"] != test_name:
                 continue
-            for trace in test["traces"]:
-                if trace["kind"] != kind:
-                    continue
+            traces = [trace for trace in test["traces"] if trace["kind"] == kind]
+            repeats = len(repetitions(traces)) or 1
+            for trace in traces:
                 step = command_step(run, trace) if separate_commands else None
                 for total in trace["totals"]:
                     add("totals", (canonical_probe(total["name"], kind),), total)

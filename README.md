@@ -10,15 +10,22 @@ six hours and on demand. On each self-hosted Windows machine in its matrix, it:
 1. Builds DXC, Clang, the
    [offload test suite](https://github.com/llvm/offload-test-suite) and
    [shader analyzers](https://github.com/llvm-beanz/dxil-tools).
-2. Runs the suite four times: DXC and Clang, each on DirectX and Vulkan. Tests
-   run one at a time to keep the timings steady.
+2. Runs the tests in the suite's `test/Profiling` directory, which are written to
+   be measured, with DXC and Clang, each on DirectX and Vulkan. Tests run one at a
+   time, and each suite runs five times, taking turns with the others. The
+   published timings are the medians.
 3. Uploads a `profiles-<machine>` artifact, kept for 90 days.
 
 | File | Contents |
 |---|---|
-| `dxc-d3d12.profile`, `clang-d3d12.profile`, `dxc-vk.profile`, `clang-vk.profile` | Output of `utils/summarize_traces.py`, ready for the comparison notebook |
-| `<suite>.lit.json` | Outcome of every test |
+| `dxc-d3d12.profile`, `clang-d3d12.profile`, `dxc-vk.profile`, `clang-vk.profile` | Output of `utils/summarize_traces.py` for every repetition, ready for the comparison notebook. Each trace has a `repeat` number |
+| `<suite>.lit.json` | Outcome of every test. A test only passes if it passed every time, and `repeat_codes` has each outcome |
 | `run.json` | Commits that were built, the machine's devices, and totals and failures per suite |
+
+To run something else, start the workflow by hand and set `tests` to another
+directory of the suite, such as `WaveOps`, or to `all`. Set `repeats` to change how
+many times each suite runs. Only runs of `test/Profiling` are published, apart
+from experiments.
 
 Failing tests don't fail the workflow. Their traces are still in the profiles and
 may be incomplete, so check `failed_tests` in `run.json` when comparing. The
