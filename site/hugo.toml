@@ -14,8 +14,10 @@ disableKinds = ['taxonomy', 'term', 'rss']
   # Which machine's results to show: a folder name under dataURL.
   dataset = 'windows-arm64'
   repository = 'https://github.com/llvm-beanz/hlsl-perf-tracking'
-  # Where each test's source is, for links from its history.
-  testSource = 'https://github.com/llvm/offload-test-suite/blob/main/test'
+  # Where each test's source is, for links from its history and to Compiler
+  # Explorer. Keep it in step with OFFLOADTEST_REPO and OFFLOADTEST_REF in
+  # .github/workflows/profile.yaml.
+  testSource = 'https://github.com/llvm-beanz/offload-test-suite/blob/cbieneman/profiling-2/test'
 
 # Makes links between pages work wherever the site is hosted. Write them as
 # [text](/compare/) and Hugo adds the rest of the address.
