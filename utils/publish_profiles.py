@@ -191,6 +191,53 @@ def suite_values(directory, suite, passed):
     return dict(values)
 
 
+def scalar(text):
+    """Read one of api-query's YAML scalars, which may be a quoted string."""
+    text = text.strip()
+    if text.startswith('"'):
+        try:
+            return json.loads(text)  # Its escapes are the same as JSON's.
+        except ValueError:
+            return text.strip('"')
+    return text
+
+
+def environment(run):
+    """Describe the machine a run used, from the api-query output in run.json.
+
+    That output is YAML, read here with a few rules so that publishing needs no
+    packages. Only the parts the website shows are kept.
+    """
+    host, devices, section = {}, [], None
+    for line in (run.get("devices") or "").splitlines():
+        if line and not line.startswith(" ") and not line.startswith("-"):
+            section = line.rstrip(":")
+            continue
+        key, colon, value = line.strip().removeprefix("- ").partition(":")
+        if not colon:
+            continue
+        if section == "Host" and line.startswith("  ") and not line.startswith("   "):
+            host[key] = scalar(value)
+        elif section == "Devices" and line.startswith("- "):
+            devices.append({})
+        if section == "Devices" and devices and len(line) - len(line.lstrip(" -")) == 2:
+            names = {"API": "api", "Description": "description", "Driver": "driver",
+                     "Driver Version": "driver_version"}
+            if key in names:
+                devices[-1][names[key]] = scalar(value)
+    os = " ".join(
+        part for part in (host.get("Operating System"), host.get("OS Version"),
+                          host.get("Architecture")) if part
+    )
+    result = {
+        "os": os or None,
+        "devices": devices,
+        "cxx_compilers": run.get("cxx_compilers") or {},
+        "jobs": run.get("jobs"),
+    }
+    return {key: value for key, value in result.items() if value not in (None, [], {})}
+
+
 def keep_raw(directory, destination):
     for path in sorted(directory.iterdir()):
         if path.is_file():
@@ -262,6 +309,7 @@ def add_runs(directories, data, raw=None):
                 "sources": run.get("sources", {}),
                 "tests": run.get("tests", "all"),
                 "repeats": run.get("repeats", 1),
+                "environment": environment(run),
                 "suites": suites,
             }
             if changed:

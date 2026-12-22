@@ -29,6 +29,30 @@ GROUPS = {
 }
 TESTS = [f"{group}/{name}.test" for group, names in GROUPS.items() for name in names]
 DAY = 2  # runs
+SOURCES = {
+    "llvm": "https://github.com/llvm/llvm-project",
+    "dxc": "https://github.com/microsoft/DirectXShaderCompiler",
+    "offload-test-suite": "https://github.com/llvm/offload-test-suite",
+    "dxil-tools": "https://github.com/llvm-beanz/dxil-tools",
+}
+DEVICES = """Host:
+  Operating System: "Windows"
+  OS Version: "10.0.26300"
+  Architecture: "arm64"
+Devices:
+- API: DirectX
+  Description: Sample GPU
+  Driver: DirectX
+  Driver Version: "{driver}"
+- API: DirectX
+  Description: Microsoft Basic Render Driver
+  Driver: DirectX
+  Driver Version: "10.0.26100.10248"
+- API: Vulkan
+  Description: Sample GPU
+  Driver: Sample Vulkan Driver
+  Driver Version: "Driver Build: {driver}\\nCompiler Version: E031.52.08.00\\n"
+"""
 
 
 def trace(kind, totals):
@@ -120,9 +144,18 @@ def sample_runs(root, count):
             "machine": "sample",
             "host": f"sample-{n % 2 + 1}",
             "started": (now - timedelta(hours=24 / DAY * (count - 1 - n))).isoformat(),
+            "github_run_id": str(50000000000 + n),
+            "repeats": 5,
             "sources": {
-                name: {"sha": f"{rng.getrandbits(160):040x}"} for name in ("llvm", "dxc")
+                name: {"url": url, "sha": f"{rng.getrandbits(160):040x}"}
+                for name, url in SOURCES.items()
             },
+            "cxx_compilers": {
+                name: {"name": "clang-cl", "id": "Clang", "version": "22.1.3"} for name in ("llvm", "dxc")
+            },
+            # The second machine's driver is updated two thirds of the way in.
+            "devices": DEVICES.format(
+                driver="31.0.178.0" if n % 2 and progress > 0.66 else "31.0.85.0"),
             "suites": suites,
         }
         (directory / "run.json").write_text(json.dumps(run))

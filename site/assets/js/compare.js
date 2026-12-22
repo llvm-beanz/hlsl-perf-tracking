@@ -2,6 +2,7 @@ import { loadIndex, loadRun } from "./data.js";
 import { legend } from "./chart.js";
 import { counterChart, counterTotals } from "./counters.js";
 import { histogram, largestChanges, scatter } from "./distribution.js";
+import { machineTable } from "./machines.js";
 import { apisOf, describeSide, keepFocus, pairPicker, readThreshold, resolvePair, thresholdInput } from "./pair.js";
 import {
   branchFor, changeCell, formatValue, h, readState, select, shortSha, sourceFor,
@@ -141,6 +142,7 @@ export async function compare(element) {
     };
     const metricPicker = select("Metric", metrics.map((metric) => [metric, index.metrics[metric].label]), state.metric, (metric) => filter({ metric }));
     results.replaceChildren(
+      machineTable(a, b),
       h("section", { class: "panel" },
         h("div", { class: "head" },
           h("div", null, h("h3", null, "Summary"),

@@ -50,7 +50,7 @@ export function pairPicker(index, { a, b, shortcuts }, update, usable = hasSuite
   const followed = shortcuts.length && sideId(a) === sideId(shortcuts[0][1]);
   function side(title, key, current) {
     const options = (runs) => runs.filter((run) => usable(run, current.suite)).reverse().map((run) =>
-      [run.id, [formatTime(run.ms), branchFor(run, current.suite), shortSha(sourceFor(run, current.suite)),
+      [run.id, [formatTime(run.ms), run.host, branchFor(run, current.suite), shortSha(sourceFor(run, current.suite)),
         run.filter && `only ${run.filter}`].filter(Boolean).join(" · ")]);
     const runs = options(index.runs), experiments = options(index.experiments);
     const suites = index.suites.filter((suite) => index.runs.some((run) => usable(run, suite)) || suite === current.suite);
