@@ -6,7 +6,7 @@ how big those shaders are. Every test comes from the
 [offload test suite](https://github.com/llvm/offload-test-suite) and runs every
 six hours.
 
-{{< compiler-comparison metrics="compile_time,execute_time" >}}
+{{< compiler-comparison metrics="compile_time,gpu_execute_time" >}}
 
 {{< latest-run >}}
 
@@ -14,4 +14,6 @@ six hours.
 
 {{< trend metric="compile_time" title="Compile time" >}}
 
-{{< trend metric="execute_time" title="Execution time" >}}
+{{< trend metric="gpu_execute_time" title="GPU execution time" >}}
+
+{{< trend metric="execute_time" title="Execution time on the CPU" >}}

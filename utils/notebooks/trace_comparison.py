@@ -107,6 +107,49 @@ def measurements(summaries, kind="compile", probe="command", aggregation="total"
     return rows
 
 
+def gpu_measurements(summaries, span="Execute"):
+    """Measure GPU time per test from the offloader's GPU timestamps.
+
+    `span` is one of the offloader's spans: "Setup" (uploads), "Execute" (the
+    dispatch or draw), "Readback" or "Total". Rows have the same shape as
+    measurements(). A test's value is missing unless every runtime invocation
+    in every repetition reported the span.
+    """
+    rows = []
+    for run, summary in summaries.items():
+        for test in summary["tests"]:
+            groups = repetitions(
+                trace for trace in test["traces"] if trace["kind"] == "runtime"
+            )
+            if not groups:
+                continue
+            samples, matched = {}, {}
+            for repeat, traces in groups.items():
+                values = [
+                    trace["gpu_timings"]["spans_us"][span]
+                    for trace in traces
+                    if span in (trace.get("gpu_timings") or {}).get("spans_us", {})
+                ]
+                matched[repeat] = len(values)
+                if values and len(values) == len(traces):
+                    samples[repeat] = sum(values)
+            first = next(iter(groups))
+            complete = len(samples) == len(groups)
+            rows.append(
+                {
+                    "run": run,
+                    "test": test["name"],
+                    "duration_us": median(samples.values()) if complete else None,
+                    "samples_us": samples,
+                    "repeats": len(groups),
+                    "invocations": len(groups[first]),
+                    "matched_invocations": matched[first],
+                    "count": matched[first],
+                }
+            )
+    return rows
+
+
 def common_tests(rows, runs, require_equal_invocations=True):
     """Return a single comparable test cohort shared by every selected run."""
     tests = defaultdict(dict)

@@ -243,6 +243,30 @@ def command_metadata(trace):
     return {"command": command}
 
 
+def gpu_timings(trace):
+    """The offloader's -gpu-timings output next to a runtime trace, if any."""
+    path = trace.with_name("gpu_timings.json")
+    if not path.exists():
+        return {}
+    data = load_json(path)
+    try:
+        if not isinstance(data, dict) or not isinstance(data.get("spans_us"), dict):
+            raise ValueError("expected an object containing a spans_us object")
+        spans = {
+            str(name): number(value, f"GPU span {name!r}", nonnegative=True)
+            for name, value in data["spans_us"].items()
+        }
+    except (ValueError, OverflowError) as error:
+        raise ValueError(f"{path}: {error}") from error
+    result = {"spans_us": spans}
+    for key in ("api", "device", "driver_version"):
+        if isinstance(data.get(key), str):
+            result[key] = data[key]
+    if isinstance(data.get("timestamp_frequency_hz"), (int, float)):
+        result["timestamp_frequency_hz"] = data["timestamp_frequency_hz"]
+    return {"gpu_timings": result}
+
+
 def test_name(directory, name, root):
     parents = (
         directory.relative_to(root).parts
@@ -280,7 +304,9 @@ def summarize_directory(root, probes, output):
         ):
             continue
         if output is not None and output.resolve() in (
-            path.resolve(), path.with_name("command.json").resolve()
+            path.resolve(),
+            path.with_name("command.json").resolve(),
+            path.with_name("gpu_timings.json").resolve(),
         ):
             raise ValueError(f"output would overwrite an input trace: {path}")
         name = test_name(
@@ -291,6 +317,7 @@ def summarize_directory(root, probes, output):
                 "path": path.relative_to(root).as_posix(),
                 "kind": kind,
                 **command_metadata(path),
+                **(gpu_timings(path) if kind == "runtime" else {}),
                 **summarize_trace(path, probes),
             }
         )

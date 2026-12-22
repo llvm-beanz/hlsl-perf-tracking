@@ -55,8 +55,8 @@ Devices:
 """
 
 
-def trace(kind, totals):
-    return {
+def trace(kind, totals, gpu=None):
+    result = {
         "path": "sample",
         "kind": kind,
         "threads": [],
@@ -65,6 +65,9 @@ def trace(kind, totals):
             for name, value in totals.items()
         ],
     }
+    if gpu:
+        result["gpu_timings"] = {"spans_us": {k: round(v, 3) for k, v in gpu.items()}}
+    return result
 
 
 def sample_runs(root, count):
@@ -75,6 +78,8 @@ def sample_runs(root, count):
         for test in TESTS
     }
     speed = {"dxc-d3d12": 1.0, "clang-d3d12": 26, "dxc-vk": 0.9, "clang-vk": 27}
+    # How fast the generated code runs on the GPU.
+    gpu_speed = {"dxc-d3d12": 1.0, "clang-d3d12": 0.96, "dxc-vk": 1.04, "clang-vk": 0.99}
     size = {"dxc-d3d12": 1.0, "clang-d3d12": 1.08, "dxc-vk": 1.3, "clang-vk": 1.42}
     for n in range(count):
         directory = root / f"run-{n}"
@@ -95,6 +100,10 @@ def sample_runs(root, count):
                 results.append({"name": f"OffloadTest :: {test}", "code": code})
                 compile_us, run_us, instructions = base[test]
                 compile_us *= speed[suite] * drift * rng.gauss(1, 0.015)
+                gpu_us = run_us * 0.6 * gpu_speed[suite] * rng.gauss(1, 0.01)
+                if clang and progress > 0.5 and i % 4 == 0:
+                    gpu_us *= 0.85
+                copies_us = 40 + run_us * 0.02
                 run_us *= rng.gauss(1, 0.05)
                 instructions *= size[suite]
                 if clang and progress > 0.5 and i % 4 == 0:
@@ -118,6 +127,12 @@ def sample_runs(root, count):
                                     "Offloader": run_us * 2,
                                     "ExecuteProgram": run_us,
                                     "CreatePipeline": run_us * 0.3,
+                                },
+                                {
+                                    "Setup": copies_us * 0.6,
+                                    "Execute": gpu_us,
+                                    "Readback": copies_us * 0.4,
+                                    "Total": gpu_us + copies_us,
                                 },
                             ),
                         ],

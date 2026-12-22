@@ -44,7 +44,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "notebooks"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_suites import TRACKED, experiment  # noqa: E402
-from trace_comparison import measurements, repetitions, shader_counters  # noqa: E402
+from trace_comparison import (  # noqa: E402
+    gpu_measurements,
+    measurements,
+    repetitions,
+    shader_counters,
+)
 
 # Increase this, and the number in site/assets/js/data.js, when changing the
 # format in a way the current site can't read. Adding a metric isn't such a change.
@@ -66,6 +71,14 @@ TIMINGS = {
     "execute_time": ("Execution time", "runtime", "ExecuteProgram"),
     "pipeline_time": ("Pipeline creation time", "runtime", "CreatePipeline"),
 }
+# GPU timings: metric -> (label, span in the offloader's -gpu-timings output).
+# These come from GPU timestamps, so they leave out the CPU's share of running a
+# test: recording commands, submitting them and waiting. Metal can only time the
+# whole submission, so it has just the total.
+GPU_TIMINGS = {
+    "gpu_execute_time": ("GPU execution time", "Execute"),
+    "gpu_total_time": ("GPU time with copies", "Total"),
+}
 COUNTERS = {
     "instruction_count": "Instructions",
     "basic_block_count": "Basic blocks",
@@ -77,6 +90,7 @@ COUNTERS = {
 }
 METRICS = {
     **{key: {"label": label, "unit": "ms"} for key, (label, _, _) in TIMINGS.items()},
+    **{key: {"label": label, "unit": "ms"} for key, (label, _) in GPU_TIMINGS.items()},
     **{key: {"label": label, "unit": ""} for key, label in COUNTERS.items()},
 }
 
@@ -183,6 +197,10 @@ def suite_values(directory, suite, passed):
                         for repeat, value in row["samples_us"].items()
                     )
                 values[row["test"]][metric] = round(duration / 1000, 4)
+    for metric, (_, span) in GPU_TIMINGS.items():
+        for row in gpu_measurements(summary, span):
+            if row["test"] in passed and row["duration_us"] is not None:
+                values[row["test"]][metric] = round(row["duration_us"] / 1000, 4)
     for row in shader_counters(summary):
         # Rows that name a function are already included in the shader's totals.
         if row["test"] in passed and not row["function"] and row["counter"] in COUNTERS:

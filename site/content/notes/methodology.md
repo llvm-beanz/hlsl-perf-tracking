@@ -31,6 +31,10 @@ each run compared.
 
 - **Timings are noisy.** A single jump may not be real. Look for a level that holds
   over several runs.
+- **GPU time comes from GPU timestamps.** The offloader writes them to their own
+  file, apart from the CPU trace, because the GPU has a clock of its own. GPU
+  execution time covers only the dispatch or draw; GPU time with copies adds the
+  uploads and the copies back. Metal reports only the total.
 - **Pipeline creation is measured separately.** DirectX caches compiled shaders on
   disk, so creating a pipeline can take many times longer on one run than the next.
   Execution time leaves it out.

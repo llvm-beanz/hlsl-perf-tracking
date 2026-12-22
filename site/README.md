@@ -52,7 +52,7 @@ Put these on a line of their own in any page:
 | `{{< test-history >}}` | One test over time, and a comparison of any two runs of it |
 
 Metrics: `compile_time`, `frontend_time`, `backend_time`, `execute_time`,
-`pipeline_time`, `instruction_count`, `basic_block_count`, `alu_count`,
+`pipeline_time`, `gpu_execute_time`, `gpu_total_time`, `instruction_count`, `basic_block_count`, `alu_count`,
 `special_math_count`, `memory_count`, `texture_sampling_count` and
 `coordination_count`. Add more in `utils/publish_profiles.py`. Their history fills in
 when the change reaches `main`.

@@ -25,6 +25,13 @@ function load(path, options) {
 }
 
 let index;
+// Metrics that pages ask for by name, for data published before they existed.
+// They have no measurements there, so the charts say so instead of failing.
+const NEWER_METRICS = {
+  gpu_execute_time: { label: "GPU execution time", unit: "ms" },
+  gpu_total_time: { label: "GPU time with copies", unit: "ms" },
+};
+
 export function loadIndex() {
   index ??= load("index.json", { cache: "no-cache" }).then((data) => {
     if (data.schema !== SCHEMA) {
@@ -32,6 +39,7 @@ export function loadIndex() {
     }
     if (!data.runs.length) throw new Error("no runs have been published yet");
     // Series follow publishing order, so remember it before sorting by date.
+    for (const [metric, info] of Object.entries(NEWER_METRICS)) data.metrics[metric] ??= info;
     data.runs.forEach((run, position) => Object.assign(run, { position, ms: Date.parse(run.time) }));
     data.runs.sort((a, b) => a.ms - b.ms);
     // Runs of other branches. Only the comparison page should use these.
