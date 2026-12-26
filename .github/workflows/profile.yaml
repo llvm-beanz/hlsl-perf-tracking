@@ -161,6 +161,7 @@ jobs:
             -DLLVM_ENABLE_ASSERTIONS=OFF \
             -DCMAKE_C_COMPILER=clang-cl \
             -DCMAKE_CXX_COMPILER=clang-cl \
+            -DPython3_EXECUTABLE="$root/venv/Scripts/python.exe" \
             -DHLSL_DISABLE_SOURCE_GENERATION=ON \
             -DSPIRV_WERROR=Off \
             -C "$root/dxc/cmake/caches/PredefinedParams.cmake" \
