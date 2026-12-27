@@ -251,6 +251,7 @@ def environment(run):
         "os": os or None,
         "devices": devices,
         "cxx_compilers": run.get("cxx_compilers") or {},
+        "compiler_binaries": run.get("compiler_binaries") or {},
         "jobs": run.get("jobs"),
     }
     return {key: value for key, value in result.items() if value not in (None, [], {})}

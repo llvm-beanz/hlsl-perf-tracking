@@ -168,6 +168,13 @@ def sample_runs(root, count):
             "cxx_compilers": {
                 name: {"name": "clang-cl", "id": "Clang", "version": "22.1.3"} for name in ("llvm", "dxc")
             },
+            # DXC's source never changes here, but its build flips between two
+            # binaries, like a build whose layout isn't reproducible.
+            "compiler_binaries": {
+                "llvm": {"clang-dxc.exe": {"sha256": f"{rng.getrandbits(256):064x}", "bytes": 98000000}},
+                "dxc": {name: {"sha256": f"{(n % 3 == 0) * 7 + i:064x}", "bytes": 30000000}
+                        for i, name in enumerate(("dxcompiler.dll", "dxc.exe", "dxil.dll"))},
+            },
             # The second machine's driver is updated two thirds of the way in.
             "devices": DEVICES.format(
                 driver="31.0.178.0" if n % 2 and progress > 0.66 else "31.0.85.0"),

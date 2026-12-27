@@ -43,6 +43,16 @@ const ROWS = [
       key: source?.sha,
     };
   }],
+  ["Compiler binary", ({ run, suite }) => {
+    const files = run.environment?.compiler_binaries?.[COMPILER_SOURCE[suite.split("-")[0]]];
+    if (!files) return {};
+    const entries = Object.entries(files);
+    return {
+      show: entries.map(([name, file]) => h("div", null,
+        h("code", { title: file.sha256 }, file.sha256.slice(0, 12)), ` ${name}`)),
+      key: entries.map(([name, file]) => `${name}:${file.sha256}`).join(" "),
+    };
+  }],
   ["Compiler built with", ({ run, suite }) => {
     const built = run.environment?.cxx_compilers?.[COMPILER_SOURCE[suite.split("-")[0]]];
     const text = built && [built.name, built.version].filter(Boolean).join(" ");
@@ -59,18 +69,26 @@ const ROWS = [
 
 export function machineTable(a, b) {
   let machineDiffers = false;
+  const keys = {};
   const body = h("tbody", null, ROWS.map(([label, describe, machine]) => {
     const [before, after] = [describe(a), describe(b)];
     const differs = (before.key ?? null) !== (after.key ?? null);
+    keys[label] = { differs, known: before.key != null && after.key != null };
     if (differs && machine) machineDiffers = true;
     const cell = (value) => h("td", null, value.show ?? h("span", { class: "same" }, "–"));
     return h("tr", { class: differs && label !== "Run" ? "differs" : null },
       h("th", { scope: "row" }, label, differs && label !== "Run" ? h("span", { class: "small" }, " · differs") : null),
       cell(before), cell(after));
   }));
-  return h("details", { class: "panel machines", open: machineDiffers },
+  // The same source built into a different binary can still run at a different
+  // speed, from how the code is laid out.
+  const rebuilt = !keys.Compiler.differs && keys["Compiler binary"].differs && keys["Compiler binary"].known;
+  const note = machineDiffers
+    ? " The machine or driver differs, which can change timings as much as a compiler change."
+    : rebuilt ? " The compiler source is the same, but its binary differs." : null;
+  return h("details", { class: "panel machines", open: machineDiffers || rebuilt },
     h("summary", null, h("h3", null, "Machines and builds"),
-      machineDiffers ? h("span", { class: "small" }, " The machine or driver differs, which can change timings as much as a compiler change.") : null),
+      note ? h("span", { class: "small" }, note) : null),
     h("div", { class: "scroll" }, h("table", null,
       h("thead", null, h("tr", null, h("th", null, ""), h("th", null, "Baseline"), h("th", null, "Compared"))),
       body)));

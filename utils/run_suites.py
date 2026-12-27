@@ -9,8 +9,9 @@ directory:
                         each trace marked by the repetition it came from
   <suite>.lit.json      lit's own results, since profiles don't record outcomes.
                         A test only counts as passing if it passed every time.
-  run.json              source revisions, the C++ compilers that built them, device
-                        list and per-suite status
+  run.json              source revisions, the C++ compilers that built them,
+                        hashes of the compiler binaries tested, device list and
+                        per-suite status
 
 By default only the tests in test/Profiling run, since that corpus was written to
 be measured, and each runs several times so that timings can use the median. The
@@ -22,6 +23,7 @@ still produce useful profiles. A suite that yields no profile does fail it.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -251,6 +253,47 @@ def cxx_compilers(build_dir):
     return compilers
 
 
+# The files that do the compiling for each compiler, in the order the site shows
+# them. clang-dxc is a copy of clang on Windows; DXC's driver is a thin wrapper
+# around dxcompiler, and dxil is the validator that signs DirectX shaders.
+BINARIES = {
+    "llvm": ("clang-dxc", "clang"),
+    "dxc": ("dxcompiler", "dxc", "dxil"),
+}
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def compiler_binaries(build_dir):
+    """SHA-256 of each compiler binary, so a run shows when a build changed even
+    though its source didn't."""
+    dirs = {"llvm": build_dir / "bin"}
+    cache = build_dir / "CMakeCache.txt"
+    if cache.is_file():
+        dxc = re.search(r"^DXC_DIR:\w+=(.+)$",
+                        cache.read_text(encoding="utf-8", errors="replace"), re.M)
+        if dxc:
+            dirs["dxc"] = Path(dxc[1].strip())
+    result = {}
+    for name, directory in dirs.items():
+        found = {}
+        for stem in BINARIES[name]:
+            for suffix in (".exe", ".dll", ""):
+                path = directory / (stem + suffix)
+                if path.is_file():
+                    found[path.name] = {"sha256": file_hash(path), "bytes": path.stat().st_size}
+                    break
+        if found:
+            result[name] = found
+    return result
+
+
 def devices(build_dir):
     try:
         result = subprocess.run(
@@ -364,6 +407,7 @@ def main():
             for name, path in (source.split("=", 1) for source in args.source)
         },
         "cxx_compilers": cxx_compilers(args.build_dir),
+        "compiler_binaries": compiler_binaries(args.build_dir),
         "devices": devices(args.build_dir),
         "suites": {},
     }
