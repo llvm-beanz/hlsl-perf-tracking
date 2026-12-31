@@ -169,6 +169,9 @@ jobs:
             -C "$root/dxc/cmake/caches/PredefinedParams.cmake" \
             -C "$root/offloadtest/cmake/caches/sccache.cmake"
           cmake --build build/dxc --target dxc dxv dxcompiler dxildll
+
+      - name: Keep a copy of the DXC build
+        run: venv/Scripts/python perf/utils/archive_dxc.py --dxc-bin build/dxc/bin --dxc-source dxc
       # The debug layer is off because it inflates the runtime traces.
       - name: Build Clang and the test suite
         run: |
