@@ -126,6 +126,9 @@ jobs:
 
       - name: Set up Python
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+          architecture: arm64
       - name: Install Python packages
         run: |
           rm -rf venv build profiles tools
