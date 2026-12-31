@@ -135,6 +135,68 @@ export function lineChart(lines, { format, formatAxis = format, onPick, referenc
   return box;
 }
 
+// Which data sets the reader hid, by chart, so a chart redrawn for a new range
+// or metric keeps them hidden.
+const hiddenSets = new Map();
+let openMenu = null;
+document.addEventListener("click", (event) => {
+  if (openMenu && !openMenu.contains(event.target)) openMenu.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && openMenu?.open) {
+    openMenu.open = false;
+    openMenu.querySelector("summary").focus();
+  }
+});
+
+// A line chart with its legend and a menu for showing and hiding data sets.
+// key names the chart, so its hidden data sets survive a redraw.
+export function seriesChart(lines, options, { key, reference } = {}) {
+  lines = lines.filter((line) => line.points.length);
+  const hidden = hiddenSets.get(key) ?? new Set();
+  hiddenSets.set(key, hidden);
+  const legendBox = h("div"), chartBox = h("div");
+  const checks = lines.map((line) => h("input", {
+    type: "checkbox", checked: !hidden.has(line.label),
+    onchange: (event) => {
+      if (event.target.checked) hidden.delete(line.label); else hidden.add(line.label);
+      update();
+    },
+  }));
+  const all = (show) => () => {
+    for (const line of lines) if (show) hidden.delete(line.label); else hidden.add(line.label);
+    checks.forEach((check) => { check.checked = show; });
+    update();
+  };
+  const menu = h("details", { class: "series-menu" },
+    h("summary", { class: "action" }, "Data sets"),
+    h("div", { class: "series-list", role: "group", "aria-label": "Data sets to show" },
+      lines.map((line, i) => h("label", null, checks[i],
+        h("i", { class: "key", style: `background:${line.color}` }), line.label)),
+      h("div", { class: "series-all" },
+        h("button", { type: "button", class: "link", onclick: all(true) }, "Show all"),
+        h("button", { type: "button", class: "link", onclick: all(false) }, "Hide all"))));
+  menu.addEventListener("toggle", () => {
+    if (menu.open) {
+      if (openMenu && openMenu !== menu) openMenu.open = false;
+      openMenu = menu;
+    }
+  });
+  function update() {
+    const shown = lines.filter((line) => !hidden.has(line.label));
+    const count = lines.length - shown.length;
+    menu.querySelector("summary").textContent = count ? `Data sets (${count} hidden)` : "Data sets";
+    legendBox.replaceChildren(legend(shown, reference));
+    chartBox.replaceChildren(shown.length
+      ? lineChart(shown, { ...options, reference })
+      : h("p", { class: "note chart-empty" }, "Every data set is hidden. Choose some under Data sets."));
+  }
+  update();
+  return h("div", { class: "series-chart" },
+    h("div", { class: "series-head" }, legendBox, lines.length > 1 ? menu : null),
+    chartBox);
+}
+
 export const legend = (lines, reference) =>
   h("div", { class: "legend" },
     lines.map((line) => h("span", null, h("i", { class: "key", style: `background:${line.color}` }), line.label)),

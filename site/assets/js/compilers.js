@@ -1,6 +1,6 @@
 // Widgets that compare DXC with Clang: compiler-comparison, compiler-counters and
 // compiler-trend.
-import { legend, lineChart } from "./chart.js";
+import { seriesChart } from "./chart.js";
 import { counterChart, counterTotals } from "./counters.js";
 import { loadCompilers, loadIndex, loadRun } from "./data.js";
 import { currentRange, followRange, rangePicker, since } from "./overview.js";
@@ -111,12 +111,10 @@ export async function compilerTrend(element) {
         h("div", null, h("h3", null, title || label),
           h("p", { class: "note" }, `Clang's ${label.toLowerCase()} as a multiple of DXC's, across tests that both passed. Below 1× means Clang is ahead.`)),
         rangePicker()),
-      legend(lines, reference),
-      lineChart(lines, {
+      seriesChart(lines, {
         format: (value) => `${value.toFixed(value < 10 ? 3 : 2)}×`,
         formatAxis: (value) => `${Number(value.toFixed(3))}×`,
-        reference,
         onPick: (run, { api }) => { location.href = compareCompilers(run, api, metric); },
-      }));
+      }, { key: `compilers:${metric}`, reference }));
   });
 }

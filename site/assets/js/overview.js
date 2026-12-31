@@ -1,5 +1,5 @@
 // Widgets built from the suite-wide trends: trend, summary-table and latest-run.
-import { legend, lineChart } from "./chart.js";
+import { seriesChart } from "./chart.js";
 import { loadIndex, loadOverview, site } from "./data.js";
 import {
   changeCell, commitLink, compareURL, formatChange, formatDay, formatTime, h, select, shortSha, sourceFor,
@@ -65,12 +65,11 @@ export async function trend(element) {
           h("p", { class: "note" }, `${info.label}: change since the start of the range, across all passing tests. Lower is better.`)),
         rangePicker()),
       ...(single ? [h("p", null, "There's only one run in this range, so there's no change to show yet.")] : [
-        legend(shown),
-        lineChart(shown, {
+        seriesChart(shown, {
           format: (value) => formatChange(value),
           formatAxis: (value) => formatChange(value, 1),
           onPick: openComparison(index, metric),
-        }),
+        }, { key: `trend:${metric}:${suites.join(",")}` }),
       ]));
   }
   followRange(render);

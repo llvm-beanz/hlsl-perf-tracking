@@ -1,4 +1,4 @@
-import { legend, lineChart } from "./chart.js";
+import { seriesChart } from "./chart.js";
 import { openInExplorer } from "./compiler-explorer.js";
 import { counterChart, counterTotals } from "./counters.js";
 import { loadIndex, loadRun, loadTest, loadTests, site } from "./data.js";
@@ -149,15 +149,14 @@ export async function testHistory(element) {
           h("div", { class: "head" },
             select("Metric", metrics.map((name) => [name, index.metrics[name].label]), metric, (value) => set(history, { metric: value })),
             select("Range", RANGES, range, (value) => set(history, { range: value })))),
-        legend(lines),
-        lineChart(lines, {
+        seriesChart(lines, {
           format: (value) => formatValue(value, unit), formatAxis: formatNumber,
           onPick: (run, { suite }) => {
             Object.assign(state, { a: null, b: sideId({ run, suite }) });
             compare(history);
             comparison.scrollIntoView({ behavior: "smooth" });
           },
-        }),
+        }, { key: "test-history" }),
         h("p", { class: "note" }, "Select a point to compare that run with the one before it.")),
       comparison,
       h("section", { class: "panel" }, h("h3", null, "Latest measurements"),
